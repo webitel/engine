@@ -63,7 +63,7 @@ func (app *App) GetAuditForm(ctx context.Context, domainId int64, id int32) (*mo
 }
 
 func (app *App) UpdateAuditForm(ctx context.Context, domainId int64, form *model.AuditForm) (*model.AuditForm, model.AppError) {
-	oldForm, err := app.GetAuditForm(ctx, domainId, form.Id)
+	oldForm, err := app.GetAuditForm(ctx, domainId, form.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func (app *App) RateAuditForm(ctx context.Context, domainId int64, userId int64,
 	}
 
 	if form.Editable {
-		err = app.Store.AuditForm().SetEditable(ctx, form.Id, false)
+		err = app.Store.AuditForm().SetEditable(ctx, form.ID, false)
 		if err != nil {
 			return nil, err
 		}

@@ -96,7 +96,7 @@ func (s SqlEmailProfileStore) GetAllPage(ctx context.Context, domainId int64, se
 		`domain_id = :DomainId and (  (:Q::varchar isnull or (description ilike :Q::varchar or name ilike :Q::varchar ) ))`,
 		model.EmailProfile{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_email_profile.get_all.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_email_profile.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return profiles, nil
@@ -166,7 +166,7 @@ func (s SqlEmailProfileStore) Update(ctx context.Context, domainId int64, p *mod
 			fetch_interval = :FetchInterval,
       auth_type = :AuthType,
 			"listen" = :Listen,
-      params = case when not :Params::jsonb isnull then :Params::jsonb end 
+      params = case when not :Params::jsonb isnull then :Params::jsonb end
     where id = :Id and domain_id = :DomainId
     returning *
 )

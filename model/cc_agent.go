@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 )
 
 const (
@@ -395,6 +397,15 @@ type AgentState struct {
 	Payload  *string    `json:"payload" db:"payload"`
 }
 
+func (s AgentState) AllowFields() []string {
+	return []string{"id", "channel", "agent", "queue", "joined_at", "leaved_at", "duration", "state", "payload"}
+}
+func (s AgentState) DefaultFields() []string {
+	return []string{"id", "channel", "agent", "queue", "joined_at", "leaved_at", "duration", "state", "payload"}
+}
+func (s AgentState) EntityName() string   { return "cc_agent_state_history" }
+func (s AgentState) DefaultOrder() string { return "-joined_at" }
+
 type SearchAgentState struct {
 	ListRequest
 	JoinedAt FilterBetween
@@ -481,6 +492,16 @@ func (a UserStatus) DefaultFields() []string {
 
 func (a UserStatus) EntityName() string {
 	return "cc_user_status_view"
+}
+
+func (a UserStatus) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"position": func(d order.Direction) order.Clauses {
+			return order.Clauses{
+				{Expr: "position", Dir: d},
+			}
+		},
+	}
 }
 
 type AgentInQueueStatistic struct {

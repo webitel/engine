@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pborman/uuid"
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 )
 
 const (
@@ -333,6 +334,21 @@ type Call struct {
 	ContactId        *int64      `json:"contact_id" db:"contact_id"`
 	HideNumber       *bool       `json:"hide_number" db:"hide_number"`
 	IsConsultToQueue *bool       `json:"is_consult_to_queue,omitempty" db:"is_consult_to_queue"`
+}
+
+func (c Call) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"from": func(d order.Direction) order.Clauses {
+			return order.Clauses{
+				{Expr: `coalesce(nullif(("from"::text)::json->>'number', ''), ("from"::text)::json->>'name')`, Dir: d},
+			}
+		},
+		"to": func(d order.Direction) order.Clauses {
+			return order.Clauses{
+				{Expr: `coalesce(nullif(("to"::text)::json->>'number', ''), ("to"::text)::json->>'name')`, Dir: d},
+			}
+		},
+	}
 }
 
 type CCTask struct {
