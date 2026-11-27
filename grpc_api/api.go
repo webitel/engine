@@ -53,6 +53,7 @@ type API struct {
 	feedback       *feedback
 	skillPreset    *onlineSkills
 	agentChatTag   *agentChatTag
+
 	userNotification *userNotification
 }
 
