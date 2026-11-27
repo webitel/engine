@@ -105,7 +105,7 @@ func transformUserNotification(src *model.UserNotification) *engine.UserNotifica
 	return &engine.UserNotification{
 		Id:        src.Id,
 		CreatedAt: model.TimeToInt64(src.CreatedAt),
-		Type:      src.Type,
+		Type:      engine.UserNotification_Type(engine.UserNotification_Type_value[src.Type]),
 		Message:   src.Message,
 		ReadAt:    model.TimeToInt64(src.ReadAt),
 	}
