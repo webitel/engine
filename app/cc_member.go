@@ -2,29 +2,58 @@ package app
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/webitel/engine/gen/cc"
 	"github.com/webitel/engine/model"
 	"github.com/webitel/wlog"
 )
 
-func (app *App) resolveCommunicationTypeChannels(ctx context.Context, domainId int64, communications []*model.MemberCommunication) (map[int]string, model.AppError) {
+func (app *App) resolveCommunicationTypeChannels(
+	ctx context.Context,
+	domainID int64,
+	communications []*model.MemberCommunication,
+	fillDefaults bool,
+) (map[int]string, model.AppError) {
 	ids := make([]uint32, 0, len(communications))
 	seen := make(map[int]bool, len(communications))
+	channelByID := make(map[int]string, len(communications))
+
+	var def *model.CommunicationType
 
 	for _, c := range communications {
-		if c == nil || c.Type.Id < 1 || seen[c.Type.Id] {
+		if c == nil {
 			continue
 		}
+
+		if c.Type.Id < 1 && fillDefaults {
+			if def == nil {
+				var err model.AppError
+				if def, err = app.defaultCommunicationType(ctx, domainID); err != nil {
+					return nil, err
+				}
+			}
+
+			c.Type = model.Lookup{Id: int(def.Id), Name: def.Name}
+			channelByID[c.Type.Id] = def.Channel
+			seen[c.Type.Id] = true
+
+			continue
+		}
+
+		if c.Type.Id < 1 || seen[c.Type.Id] {
+			continue
+		}
+
 		seen[c.Type.Id] = true
 		ids = append(ids, uint32(c.Type.Id))
 	}
 
 	if len(ids) == 0 {
-		return map[int]string{}, nil
+		return channelByID, nil
 	}
 
-	types, _, err := app.GetCommunicationTypePage(ctx, domainId, &model.SearchCommunicationType{
+	types, _, err := app.GetCommunicationTypePage(ctx, domainID, &model.SearchCommunicationType{
 		ListRequest: model.ListRequest{PerPage: model.PER_PAGE_MAXIMUM},
 		Ids:         ids,
 	})
@@ -32,12 +61,25 @@ func (app *App) resolveCommunicationTypeChannels(ctx context.Context, domainId i
 		return nil, err
 	}
 
-	channelById := make(map[int]string, len(types))
 	for _, t := range types {
-		channelById[int(t.Id)] = t.Channel
+		channelByID[int(t.Id)] = t.Channel
 	}
 
-	return channelById, nil
+	return channelByID, nil
+}
+
+func (app *App) defaultCommunicationType(ctx context.Context, domainID int64) (*model.CommunicationType, model.AppError) {
+	def, err := app.Store.CommunicationType().GetDefault(ctx, domainID, model.CommunicationChannelPhone)
+	if err != nil {
+		if err.GetStatusCode() == http.StatusNotFound {
+			return nil, model.NewBadRequestError("app.member.communications.default_type.not_found",
+				"channel="+model.CommunicationChannelPhone)
+		}
+
+		return nil, err
+	}
+
+	return def, nil
 }
 
 func (app *App) CreateMember(ctx context.Context, domainId int64, member *model.Member) (*model.Member, model.AppError) {
@@ -45,15 +87,21 @@ func (app *App) CreateMember(ctx context.Context, domainId int64, member *model.
 	if err != nil {
 		return nil, err
 	}
-	if q.Type == 1 || q.Type == 6 {
+
+	if q.IsInbound() {
 		return nil, model.NewBadRequestError("app.member.valid.queue", "Mismatch queue type")
 	}
 
-	channelById, err := app.resolveCommunicationTypeChannels(ctx, domainId, member.Communications)
+	channelByID, err := app.resolveCommunicationTypeChannels(ctx, domainId, member.Communications, true)
 	if err != nil {
 		return nil, err
 	}
-	if err = model.ValidateMemberCommunicationDestinations(member.Communications, channelById, member.Name); err != nil {
+
+	if err = member.IsValid(app.MaxMemberCommunications()); err != nil {
+		return nil, err
+	}
+
+	if err = model.ValidateMemberCommunicationDestinations(member.Communications, channelByID, member.Name); err != nil {
 		return nil, err
 	}
 
@@ -82,6 +130,10 @@ func (a *App) SearchMembers(ctx context.Context, domainId int64, search *model.S
 	return list, search.EndOfList(), nil
 }
 
+func (a *App) GetMaxMemberCommunicationsCount(ctx context.Context, domainId int64, search *model.SearchMemberRequest) (int, model.AppError) {
+	return a.Store.Member().GetMaxCommunicationsCount(ctx, domainId, search)
+}
+
 func (a *App) GetUserTimezone(ctx context.Context, userId int64) (string, model.AppError) {
 	return a.Store.Member().GetUserTimezone(ctx, userId)
 }
@@ -95,7 +147,8 @@ func (app *App) BulkCreateMember(ctx context.Context, domainId, queueId int64, f
 	if err != nil {
 		return nil, err
 	}
-	if q.Type == 1 || q.Type == 6 {
+
+	if q.IsInbound() {
 		return nil, model.NewBadRequestError("app.member.valid.queue", "Mismatch queue type")
 	}
 
@@ -107,13 +160,21 @@ func (app *App) BulkCreateMember(ctx context.Context, domainId, queueId int64, f
 	for _, m := range members {
 		allCommunications = append(allCommunications, m.Communications...)
 	}
-	channelById, err := app.resolveCommunicationTypeChannels(ctx, domainId, allCommunications)
+
+	channelByID, err := app.resolveCommunicationTypeChannels(ctx, domainId, allCommunications, true)
 	if err != nil {
 		return nil, err
 	}
 
+	maxComm := app.MaxMemberCommunications()
 	for _, m := range members {
-		if err = model.ValidateMemberCommunicationDestinations(m.Communications, channelById, m.Name); err != nil {
+		if err = m.IsValid(maxComm); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, m := range members {
+		if err = model.ValidateMemberCommunicationDestinations(m.Communications, channelByID, m.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -162,11 +223,12 @@ func (app *App) UpdateMember(ctx context.Context, domainId int64, member *model.
 	oldMember.Agent = member.Agent
 	oldMember.Skill = member.Skill
 
-	channelById, err := app.resolveCommunicationTypeChannels(ctx, domainId, oldMember.Communications)
+	channelByID, err := app.resolveCommunicationTypeChannels(ctx, domainId, oldMember.Communications, false)
 	if err != nil {
 		return nil, err
 	}
-	if err = model.ValidateMemberCommunicationDestinations(oldMember.Communications, channelById, oldMember.Name); err != nil {
+
+	if err = model.ValidateMemberCommunicationDestinations(oldMember.Communications, channelByID, oldMember.Name); err != nil {
 		return nil, err
 	}
 
@@ -195,11 +257,12 @@ func (app *App) PatchMember(ctx context.Context, domainId, queueId, id int64, pa
 	}
 
 	if patch.Communications != nil {
-		channelById, err := app.resolveCommunicationTypeChannels(ctx, domainId, oldMember.Communications)
+		channelByID, err := app.resolveCommunicationTypeChannels(ctx, domainId, oldMember.Communications, false)
 		if err != nil {
 			return nil, err
 		}
-		if err = model.ValidateMemberCommunicationDestinations(oldMember.Communications, channelById, oldMember.Name); err != nil {
+
+		if err = model.ValidateMemberCommunicationDestinations(oldMember.Communications, channelByID, oldMember.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -216,14 +279,18 @@ func (app *App) PatchMember(ctx context.Context, domainId, queueId, id int64, pa
 	return oldMember, nil
 }
 
-func (app *App) RemoveMember(ctx context.Context, domainId, queueId, id int64) (*model.Member, model.AppError) {
+func (app *App) RemoveMember(ctx context.Context, domainId, queueId, id int64, force bool) (*model.Member, model.AppError) {
 	member, err := app.GetMember(ctx, domainId, queueId, id)
 
 	if err != nil {
 		return nil, err
 	}
 
-	err = app.Store.Member().Delete(ctx, queueId, id)
+	if !force && member.Reserved {
+		return nil, model.NewBadRequestError("member.reserved", "Member is reserved")
+	}
+
+	err = app.Store.Member().Delete(ctx, queueId, id, force)
 	if err != nil {
 		return nil, err
 	}
@@ -240,10 +307,6 @@ func (app *App) ResetMembers(ctx context.Context, domainId int64, req *model.Res
 
 func (app *App) ResetMembersCount(ctx context.Context, domainID int64, query *model.ResetMembersCountQuery) (int64, model.AppError) {
 	return app.Store.Member().ResetMembersCount(ctx, domainID, query)
-}
-
-func (app *App) GetMemberAttempts(ctx context.Context, memberId int64) ([]*model.MemberAttempt, model.AppError) {
-	return app.Store.Member().AttemptsList(ctx, memberId)
 }
 
 func (app *App) SearchAttemptsHistory(ctx context.Context, domainId int64, search *model.SearchAttempts) ([]*model.AttemptHistory, bool, model.AppError) {
@@ -302,7 +365,15 @@ func (app *App) ListOfflineQueueForAgent(ctx context.Context, domainId int64, se
 	if err != nil {
 		return nil, false, err
 	}
+
 	search.RemoveLastElemIfNeed(&list)
+
+	for _, m := range list {
+		if m.ShouldMaskNumbers() {
+			m.MaskNumbers()
+		}
+	}
+
 	return list, search.EndOfList(), nil
 }
 
@@ -418,6 +489,15 @@ func (app *App) InterceptAttempt(domainId, attemptId int64, agentId int32) model
 	return nil
 }
 
+func (app *App) TransferAttempt(ctx context.Context, domainId, attemptId int64, agentId, queueId int32) model.AppError {
+	err := app.cc.Member().TransferAttempt(ctx, domainId, attemptId, agentId, queueId)
+	if err != nil {
+		return model.NewBadRequestError("app.cc_member.transfer.app_err", err.Error())
+	}
+
+	return nil
+}
+
 // GetOwnAgentId resolves the agent_id linked to the given user
 func (app *App) GetOwnAgentId(ctx context.Context, domainId, userId int64) (int32, model.AppError) {
 	info, err := app.Store.Agent().DistributeInfoByUserId(ctx, domainId, userId, "chat")
@@ -430,6 +510,10 @@ func (app *App) GetOwnAgentId(ctx context.Context, domainId, userId int64) (int3
 
 func (app *App) IsAgentChatChannelOnline(ctx context.Context, agentId int32) (bool, model.AppError) {
 	return app.Store.Agent().IsAgentChannelOnline(ctx, int64(agentId), "chat")
+}
+
+func (app *App) AttemptAgentUserId(ctx context.Context, domainId, attemptId int64) (int64, model.AppError) {
+	return app.Store.Member().AttemptAgentUserId(ctx, domainId, attemptId)
 }
 
 func (app *App) MemberQueueId(ctx context.Context, domainId int64, memberId int64) (int64, model.AppError) {

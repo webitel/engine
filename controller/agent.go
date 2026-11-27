@@ -43,6 +43,8 @@ func (c *Controller) LoginAgentFromRequest(ctx context.Context, session *auth_ma
 		return err
 	}
 
+	r.DomainID = session.Domain(0)
+
 	permission := session.GetPermission(model.PERMISSION_SCOPE_CC_AGENT)
 	if !permission.CanRead() {
 		return c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
@@ -108,6 +110,10 @@ func (c *Controller) PauseAgent(ctx context.Context, session *auth_manager.Sessi
 		}
 	}
 
+	if err := c.app.CheckAgentNotDeactivated(ctx, session.Domain(domainId), agentId); err != nil {
+		return err
+	}
+
 	return c.app.PauseAgent(session.Domain(domainId), agentId, payload, statusComment, timeout)
 }
 
@@ -162,13 +168,13 @@ func (c *Controller) GetAgentInQueueStatistics(ctx context.Context, session *aut
 	return c.app.GetAgentInQueueStatistics(ctx, session.Domain(domainId), agentId)
 }
 
-func (c *Controller) AcceptAgentTask(session *auth_manager.Session, appId string, attemptId int64) model.AppError {
+func (c *Controller) AcceptAgentTask(ctx context.Context, session *auth_manager.Session, req *model.AcceptAttemptRequest) model.AppError {
 	permission := session.GetPermission(model.PERMISSION_SCOPE_CC_AGENT)
 	if !permission.CanRead() {
 		return c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
 	}
 
-	return c.app.AcceptTask(appId, session.DomainId, attemptId)
+	return c.app.AcceptTask(ctx, req)
 }
 
 func (c *Controller) CloseAgentTask(session *auth_manager.Session, appId string, attemptId int64) model.AppError {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/webitel/wlog"
 	"github.com/xuri/excelize/v2"
@@ -19,6 +20,20 @@ import (
 )
 
 const exportMembersPageSize = 5000
+
+const (
+	exportFieldCommunications = "communications"
+	exportFieldDestination    = "destination"
+)
+
+var exportCommunicationColumns = []struct {
+	prefix string
+	value  func(c *model.MemberCommunication) string
+}{
+	{"destination_", func(c *model.MemberCommunication) string { return c.Destination }},
+	{"type_", func(c *model.MemberCommunication) string { return c.Type.Name }},
+	{"priority_", func(c *model.MemberCommunication) string { return strconv.Itoa(c.Priority) }},
+}
 
 func (api *member) ExportMembers(in *engine.ExportMembersRequest, stream engine.MemberService_ExportMembersServer) error {
 	ctx := stream.Context()
@@ -72,6 +87,14 @@ func (api *member) ExportMembers(in *engine.ExportMembersRequest, stream engine.
 		}
 	}
 
+	if hasExportCommunicationsField(fields) {
+		count, countErr := api.app.GetMaxMemberCommunicationsCount(ctx, domainId, req)
+		if countErr != nil {
+			return countErr
+		}
+		fields = expandExportCommunicationFields(fields, count)
+	}
+
 	if format == "csv" {
 		return api.exportMembersCSV(ctx, domainId, in, fields, req, loc, stream)
 	}
@@ -92,13 +115,93 @@ func (api *member) exportTimezone(ctx context.Context, userId int64) *time.Locat
 	return loc
 }
 
+func isExportCommunicationsField(field string) bool {
+	return field == exportFieldCommunications || field == exportFieldDestination
+}
+
+func hasExportCommunicationsField(fields []string) bool {
+	for _, f := range fields {
+		if isExportCommunicationsField(f) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func expandExportCommunicationFields(fields []string, count int) []string {
+	count = max(count, 1)
+
+	res := make([]string, 0, len(fields)+count*len(exportCommunicationColumns))
+	expanded := false
+	for _, f := range fields {
+		if !isExportCommunicationsField(f) {
+			res = append(res, f)
+			continue
+		}
+
+		if expanded {
+			continue
+		}
+		expanded = true
+
+		for i := 1; i <= count; i++ {
+			for _, col := range exportCommunicationColumns {
+				res = append(res, col.prefix+strconv.Itoa(i))
+			}
+		}
+	}
+
+	return res
+}
+
+// exportCommunicationColumn finds the column description and the 1-based communication number of a column such as type_2.
+func exportCommunicationColumn(field string) (func(c *model.MemberCommunication) string, int, bool) {
+	for _, col := range exportCommunicationColumns {
+		suffix, ok := strings.CutPrefix(field, col.prefix)
+		if !ok {
+			continue
+		}
+
+		n, err := strconv.Atoi(suffix)
+		if err != nil || n < 1 {
+			return nil, 0, false
+		}
+
+		return col.value, n, true
+	}
+
+	return nil, 0, false
+}
+
+func exportSearchFields(fields []string) []string {
+	if len(fields) == 0 {
+		return fields
+	}
+
+	res := make([]string, 0, len(fields))
+	hasCommunications := false
+	for _, f := range fields {
+		if _, _, ok := exportCommunicationColumn(f); ok || isExportCommunicationsField(f) {
+			if hasCommunications {
+				continue
+			}
+			hasCommunications = true
+			f = exportFieldCommunications
+		}
+		res = append(res, f)
+	}
+
+	return res
+}
+
 func buildExportMembersSearchRequest(in *engine.ExportMembersRequest) *model.SearchMemberRequest {
 	req := &model.SearchMemberRequest{
 		ListRequest: model.ListRequest{
 			Q:       in.GetQ(),
 			Page:    1,
 			PerPage: exportMembersPageSize,
-			Fields:  in.GetFields(),
+			Fields:  exportSearchFields(in.GetFields()),
 		},
 		Ids:        in.GetId(),
 		QueueId:    &in.QueueId,
@@ -280,12 +383,6 @@ func memberExportFieldValue(m *model.Member, field string, loc *time.Location) s
 			return ""
 		}
 		return time.UnixMilli(m.LastActivityAt).In(loc).Format("2006-01-02 15:04:05")
-	case "communications", "destination":
-		destinations := make([]string, 0, len(m.Communications))
-		for _, c := range m.Communications {
-			destinations = append(destinations, c.Destination)
-		}
-		return strings.Join(destinations, ", ")
 	case "variables":
 		pairs := make([]string, 0, len(m.Variables))
 		for k, v := range m.Variables {
@@ -293,8 +390,17 @@ func memberExportFieldValue(m *model.Member, field string, loc *time.Location) s
 		}
 		return strings.Join(pairs, ", ")
 	default:
+		return memberExportCommunicationValue(m, field)
+	}
+}
+
+func memberExportCommunicationValue(m *model.Member, field string) string {
+	value, n, ok := exportCommunicationColumn(field)
+	if !ok || n > len(m.Communications) || m.Communications[n-1] == nil {
 		return ""
 	}
+
+	return value(m.Communications[n-1])
 }
 
 func formatMemberTimeExport(t *time.Time, loc *time.Location) string {
@@ -304,6 +410,19 @@ func formatMemberTimeExport(t *time.Time, loc *time.Location) string {
 	return t.In(loc).Format("2006-01-02 15:04:05")
 }
 
+func csvSeparatorRune(separator string) (rune, bool) {
+	if utf8.RuneCountInString(separator) != 1 {
+		return 0, false
+	}
+
+	r, _ := utf8.DecodeRuneInString(separator)
+	if r == utf8.RuneError || r == '"' || r == '\r' || r == '\n' {
+		return 0, false
+	}
+
+	return r, true
+}
+
 func generateMembersCSVChunk(headers []string, rows [][]string, page int, separator string) ([]byte, error) {
 	buf := &bytes.Buffer{}
 
@@ -311,7 +430,9 @@ func generateMembersCSVChunk(headers []string, rows [][]string, page int, separa
 		buf.Write([]byte{0xEF, 0xBB, 0xBF})
 	}
 
-	if separator != "" {
+	comma, escapable := csvSeparatorRune(separator)
+
+	if separator != "" && !escapable {
 		if page == 1 {
 			buf.WriteString(strings.Join(headers, separator))
 			buf.WriteByte('\n')
@@ -324,6 +445,9 @@ func generateMembersCSVChunk(headers []string, rows [][]string, page int, separa
 	}
 
 	writer := csv.NewWriter(buf)
+	if escapable {
+		writer.Comma = comma
+	}
 
 	if page == 1 {
 		if err := writer.Write(headers); err != nil {

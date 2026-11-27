@@ -34,7 +34,6 @@ const (
 	MemberService_DeleteAllMembers_FullMethodName          = "/engine.MemberService/DeleteAllMembers"
 	MemberService_ResetMembers_FullMethodName              = "/engine.MemberService/ResetMembers"
 	MemberService_ResetMembersCount_FullMethodName         = "/engine.MemberService/ResetMembersCount"
-	MemberService_SearchMemberAttempts_FullMethodName      = "/engine.MemberService/SearchMemberAttempts"
 	MemberService_SearchAttempts_FullMethodName            = "/engine.MemberService/SearchAttempts"
 	MemberService_ResetActiveAttempts_FullMethodName       = "/engine.MemberService/ResetActiveAttempts"
 	MemberService_SearchAttemptsHistory_FullMethodName     = "/engine.MemberService/SearchAttemptsHistory"
@@ -43,6 +42,7 @@ const (
 	MemberService_AttemptCallback_FullMethodName           = "/engine.MemberService/AttemptCallback"
 	MemberService_CreateAttempt_FullMethodName             = "/engine.MemberService/CreateAttempt"
 	MemberService_AssignAttempt_FullMethodName             = "/engine.MemberService/AssignAttempt"
+	MemberService_TransferAttempt_FullMethodName           = "/engine.MemberService/TransferAttempt"
 )
 
 // MemberServiceClient is the client API for MemberService service.
@@ -80,8 +80,6 @@ type MemberServiceClient interface {
 	// reset criteria without performing the reset operation.
 	// Can be used to preview the impact of a reset request.
 	ResetMembersCount(ctx context.Context, in *ResetMembersCountRequest, opts ...grpc.CallOption) (*ResetMembersCountResponse, error)
-	// SearchMemberAttempts
-	SearchMemberAttempts(ctx context.Context, in *SearchMemberAttemptsRequest, opts ...grpc.CallOption) (*ListMemberAttempt, error)
 	// SearchAttempts
 	SearchAttempts(ctx context.Context, in *SearchAttemptsRequest, opts ...grpc.CallOption) (*ListAttempt, error)
 	ResetActiveAttempts(ctx context.Context, in *ResetActiveAttemptsRequest, opts ...grpc.CallOption) (*ResetActiveAttemptsResponse, error)
@@ -93,6 +91,7 @@ type MemberServiceClient interface {
 	// Offline queue
 	CreateAttempt(ctx context.Context, in *CreateAttemptRequest, opts ...grpc.CallOption) (*CreateAttemptResponse, error)
 	AssignAttempt(ctx context.Context, in *AssignAttemptRequest, opts ...grpc.CallOption) (*AssignAttemptResponse, error)
+	TransferAttempt(ctx context.Context, in *TransferAttemptRequest, opts ...grpc.CallOption) (*TransferAttemptResponse, error)
 }
 
 type memberServiceClient struct {
@@ -261,15 +260,6 @@ func (c *memberServiceClient) ResetMembersCount(ctx context.Context, in *ResetMe
 	return out, nil
 }
 
-func (c *memberServiceClient) SearchMemberAttempts(ctx context.Context, in *SearchMemberAttemptsRequest, opts ...grpc.CallOption) (*ListMemberAttempt, error) {
-	out := new(ListMemberAttempt)
-	err := c.cc.Invoke(ctx, MemberService_SearchMemberAttempts_FullMethodName, in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *memberServiceClient) SearchAttempts(ctx context.Context, in *SearchAttemptsRequest, opts ...grpc.CallOption) (*ListAttempt, error) {
 	out := new(ListAttempt)
 	err := c.cc.Invoke(ctx, MemberService_SearchAttempts_FullMethodName, in, out, opts...)
@@ -342,6 +332,15 @@ func (c *memberServiceClient) AssignAttempt(ctx context.Context, in *AssignAttem
 	return out, nil
 }
 
+func (c *memberServiceClient) TransferAttempt(ctx context.Context, in *TransferAttemptRequest, opts ...grpc.CallOption) (*TransferAttemptResponse, error) {
+	out := new(TransferAttemptResponse)
+	err := c.cc.Invoke(ctx, MemberService_TransferAttempt_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MemberServiceServer is the server API for MemberService service.
 // All implementations must embed UnimplementedMemberServiceServer
 // for forward compatibility
@@ -377,8 +376,6 @@ type MemberServiceServer interface {
 	// reset criteria without performing the reset operation.
 	// Can be used to preview the impact of a reset request.
 	ResetMembersCount(context.Context, *ResetMembersCountRequest) (*ResetMembersCountResponse, error)
-	// SearchMemberAttempts
-	SearchMemberAttempts(context.Context, *SearchMemberAttemptsRequest) (*ListMemberAttempt, error)
 	// SearchAttempts
 	SearchAttempts(context.Context, *SearchAttemptsRequest) (*ListAttempt, error)
 	ResetActiveAttempts(context.Context, *ResetActiveAttemptsRequest) (*ResetActiveAttemptsResponse, error)
@@ -390,6 +387,7 @@ type MemberServiceServer interface {
 	// Offline queue
 	CreateAttempt(context.Context, *CreateAttemptRequest) (*CreateAttemptResponse, error)
 	AssignAttempt(context.Context, *AssignAttemptRequest) (*AssignAttemptResponse, error)
+	TransferAttempt(context.Context, *TransferAttemptRequest) (*TransferAttemptResponse, error)
 	mustEmbedUnimplementedMemberServiceServer()
 }
 
@@ -442,9 +440,6 @@ func (UnimplementedMemberServiceServer) ResetMembers(context.Context, *ResetMemb
 func (UnimplementedMemberServiceServer) ResetMembersCount(context.Context, *ResetMembersCountRequest) (*ResetMembersCountResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ResetMembersCount not implemented")
 }
-func (UnimplementedMemberServiceServer) SearchMemberAttempts(context.Context, *SearchMemberAttemptsRequest) (*ListMemberAttempt, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method SearchMemberAttempts not implemented")
-}
 func (UnimplementedMemberServiceServer) SearchAttempts(context.Context, *SearchAttemptsRequest) (*ListAttempt, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SearchAttempts not implemented")
 }
@@ -468,6 +463,9 @@ func (UnimplementedMemberServiceServer) CreateAttempt(context.Context, *CreateAt
 }
 func (UnimplementedMemberServiceServer) AssignAttempt(context.Context, *AssignAttemptRequest) (*AssignAttemptResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method AssignAttempt not implemented")
+}
+func (UnimplementedMemberServiceServer) TransferAttempt(context.Context, *TransferAttemptRequest) (*TransferAttemptResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TransferAttempt not implemented")
 }
 func (UnimplementedMemberServiceServer) mustEmbedUnimplementedMemberServiceServer() {}
 
@@ -755,24 +753,6 @@ func _MemberService_ResetMembersCount_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MemberService_SearchMemberAttempts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(SearchMemberAttemptsRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MemberServiceServer).SearchMemberAttempts(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MemberService_SearchMemberAttempts_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MemberServiceServer).SearchMemberAttempts(ctx, req.(*SearchMemberAttemptsRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _MemberService_SearchAttempts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SearchAttemptsRequest)
 	if err := dec(in); err != nil {
@@ -917,6 +897,24 @@ func _MemberService_AssignAttempt_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MemberService_TransferAttempt_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TransferAttemptRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemberServiceServer).TransferAttempt(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemberService_TransferAttempt_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemberServiceServer).TransferAttempt(ctx, req.(*TransferAttemptRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // MemberService_ServiceDesc is the grpc.ServiceDesc for MemberService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -981,10 +979,6 @@ var MemberService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _MemberService_ResetMembersCount_Handler,
 		},
 		{
-			MethodName: "SearchMemberAttempts",
-			Handler:    _MemberService_SearchMemberAttempts_Handler,
-		},
-		{
 			MethodName: "SearchAttempts",
 			Handler:    _MemberService_SearchAttempts_Handler,
 		},
@@ -1015,6 +1009,10 @@ var MemberService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AssignAttempt",
 			Handler:    _MemberService_AssignAttempt_Handler,
+		},
+		{
+			MethodName: "TransferAttempt",
+			Handler:    _MemberService_TransferAttempt_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
