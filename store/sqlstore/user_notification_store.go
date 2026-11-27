@@ -13,7 +13,7 @@ const userNotificationFilter = `t.domain_id = :DomainId
 	and t.user_id = :UserId
 	and t.created_at > now() - make_interval(days => coalesce((select ss.value::int
 		from call_center.system_settings ss
-		where ss.domain_id = :DomainId and ss.name = 'message_ttl'), 30))
+		where ss.domain_id = :DomainId and ss.name = :SettingName::varchar), 30))
 	and (:Q::varchar isnull or t.message ilike :Q::varchar)
 	and (:From::timestamptz isnull or t.created_at >= :From::timestamptz)
 	and (:To::timestamptz isnull or t.created_at <= :To::timestamptz)
@@ -31,12 +31,13 @@ func NewSqlUserNotificationStore(sqlStore SqlStore) store.UserNotificationStore 
 
 func userNotificationFilterParams(domainId, userId int64, search *model.SearchUserNotification) map[string]any {
 	return map[string]any{
-		"DomainId": domainId,
-		"UserId":   userId,
-		"Q":        search.GetQ(),
-		"From":     model.GetBetweenFromTime(search.CreatedAt),
-		"To":       model.GetBetweenToTime(search.CreatedAt),
-		"Read":     search.Read,
+		"DomainId":    domainId,
+		"UserId":      userId,
+		"Q":           search.GetQ(),
+		"From":        model.GetBetweenFromTime(search.CreatedAt),
+		"To":          model.GetBetweenToTime(search.CreatedAt),
+		"Read":        search.Read,
+		"SettingName": model.SysNameNotificationDisplayTimeout,
 	}
 }
 

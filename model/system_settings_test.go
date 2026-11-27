@@ -401,7 +401,7 @@ func TestNewSystemSettingEventFromRoutingKey(t *testing.T) {
 	}
 }
 
-func TestSystemSetting_IsValid_MessageTtl(t *testing.T) {
+func TestSystemSetting_IsValid_NotificationDisplayTimeout(t *testing.T) {
 	tests := []struct {
 		name    string
 		value   string
@@ -416,7 +416,7 @@ func TestSystemSetting_IsValid_MessageTtl(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := &model.SystemSetting{Name: model.SysNameMessageTtl, Value: []byte(tt.value)}
+			s := &model.SystemSetting{Name: model.SysNameNotificationDisplayTimeout, Value: []byte(tt.value)}
 
 			err := s.IsValid()
 			if (err != nil) != tt.wantErr {
