@@ -144,8 +144,9 @@ type OutboundCallRequest struct {
 }
 
 type RedialFrom struct {
-	Number  string     `json:"number" db:"number"`
-	UserIds Int64Array `json:"user_ids" db:"user_ids"`
+	Number     string     `json:"number" db:"number"`
+	UserIds    Int64Array `json:"user_ids" db:"user_ids"`
+	HideNumber bool       `json:"hide_number" db:"hide_number"`
 }
 
 type UserCallRequest struct {
@@ -360,6 +361,12 @@ type CCTask struct {
 	HasProlongation        bool    `json:"has_prolongation" db:"has_prolongation"`
 	RemainingProlongations *uint32 `json:"remaining_prolongations" db:"remaining_prolongations"`
 	ProlongationSec        *uint32 `json:"prolongation_sec" db:"prolongation_sec"`
+
+	// The agent must accept a task within TeamAcceptTimeout seconds (team
+	// task_accept_timeout, task channel only) counted from OfferingAt (epoch ms).
+	// Named like team_accept_timeout in the call_center distribute event.
+	OfferingAt        *int64 `json:"offering_at,omitempty" db:"offering_at"`
+	TeamAcceptTimeout *int   `json:"team_accept_timeout,omitempty" db:"team_accept_timeout"`
 }
 
 type CallAnnotation struct {
@@ -587,11 +594,13 @@ type HistoryCall struct {
 	AmdAiResult *string           `json:"amd_ai_result" db:"amd_ai_result"`
 	AmdAiLogs   StringArray       `json:"amd_ai_logs" db:"amd_ai_logs"`
 
-	RateId        *int64   `json:"rate_id" db:"rate_id"`
-	RatedUser     *Lookup  `json:"rated_user" db:"rated_user"`
-	RatedBy       *Lookup  `json:"rated_by" db:"rated_by"`
-	ScoreOptional *float32 `json:"score_optional" db:"score_optional"`
-	ScoreRequired *float32 `json:"score_required" db:"score_required"`
+	RateId           *int64             `json:"rate_id" db:"rate_id"`
+	RatedUser        *Lookup            `json:"rated_user" db:"rated_user"`
+	RatedBy          *Lookup            `json:"rated_by" db:"rated_by"`
+	ScoreOptional    *float32           `json:"score_optional" db:"score_optional"`
+	ScoreRequired    *float32           `json:"score_required" db:"score_required"`
+	Rates            []*CallRate        `json:"rates" db:"rates"`
+	EvaluationAgents []*EvaluationAgent `json:"evaluation_agents" db:"evaluation_agents"`
 
 	AttemptId       *int64           `json:"attempt_id" db:"attempt_id"`
 	AllowEvaluation *bool            `json:"allow_evaluation" db:"allow_evaluation"`
@@ -609,12 +618,30 @@ type HistoryCall struct {
 	MeetingId       *string          `json:"meeting_id" db:"meeting_id"`
 	QualityMetrics  *QualityMetrics  `json:"quality_metrics" db:"quality_metrics"`
 	UserAgent       string           `json:"user_agent" db:"user_agent"`
+	HideNumber      bool             `json:"hide_numer" db:"hide_number"`
 }
 
 type BlindTransfer struct {
 	Number string  `json:"number"`
 	Time   int64   `json:"time"`
 	User   *Lookup `json:"user"`
+}
+
+type CallRate struct {
+	Id            int64    `json:"id"`
+	CallId        string   `json:"call_id"`
+	RatedUser     *Lookup  `json:"rated_user"`
+	RatedBy       *Lookup  `json:"rated_by"`
+	ScoreRequired *float32 `json:"score_required"`
+	ScoreOptional *float32 `json:"score_optional"`
+	CreatedAt     int64    `json:"created_at"`
+}
+
+type EvaluationAgent struct {
+	CallId    string  `json:"call_id"`
+	User      *Lookup `json:"user"`
+	BridgedAt *int64  `json:"bridged_at"`
+	RateId    *int64  `json:"rate_id"`
 }
 
 type HistoryCallPatch struct {
@@ -636,7 +663,7 @@ func (c HistoryCall) AllowFields() []string {
 		"transcripts", "talk_sec", "grantee", "amd_ai_logs", "amd_ai_result", "rate_id", "rated_by", "rated_user", "score_optional", "score_required",
 		"attempt_id", "allow_evaluation", "form_fields", "bridged_id", "contact", "hide_missed", "redial_id", "schemas",
 		"hangup_phrase", "blind_transfers", "from_number", "to_number", "destination_name", "forms", "conversation_id", "meeting_id", "quality_metrics",
-		"user_agent",
+		"user_agent", "hide_number", "rates", "evaluation_agents",
 	}
 }
 

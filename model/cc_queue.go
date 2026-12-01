@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"strconv"
 )
 
@@ -23,11 +24,16 @@ const (
 const (
 	QueuePayloadProgressiveCountKey string = "progressive_count"
 	QueuePayloadMaxAgentLineKey     string = "max_agent_line"
+	QueuePayloadAgentRingtoneKey    string = "agent_ringtone"
 )
+
+// agentRingtonePattern accepts a plain ringtone file name, without a path.
+var agentRingtonePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 const (
 	QueueDefaultProgressiveCountValue int = 1
 	QueueDefaultMaxAgentLine          int = 5
+	QueueAgentRingtoneMaxLength       int = 255
 )
 
 type Queue struct {
@@ -349,6 +355,10 @@ func (q *Queue) IsValid() AppError {
 		return err
 	}
 
+	if err := q.validateAgentRingtone(); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -450,6 +460,28 @@ func (q *Queue) validateCalendar() AppError {
 	return nil
 }
 
+func (q *Queue) validateAgentRingtone() AppError {
+	value, exists := q.Payload[QueuePayloadAgentRingtoneKey]
+	if !exists || value == nil {
+		return nil
+	}
+
+	ringtone, ok := value.(string)
+	if ok && ringtone == "" {
+		return nil
+	}
+
+	if !ok || len(ringtone) > QueueAgentRingtoneMaxLength || !agentRingtonePattern.MatchString(ringtone) {
+		return NewBadRequestError(
+			"model.cc_queue.validate.payload.agent_ringtone.invalid",
+			fmt.Sprintf("Parameter '%s' must be a file name of letters, digits, dots, dashes or underscores, up to %d characters",
+				QueuePayloadAgentRingtoneKey, QueueAgentRingtoneMaxLength),
+		)
+	}
+
+	return nil
+}
+
 func (q *Queue) DncListId() *int64 {
 	if q.DncList != nil {
 		return NewInt64(int64(q.DncList.Id))
@@ -497,11 +529,15 @@ func (q *Queue) IsProgressiveOrPredictive() bool {
 	return q.Type == QueueTypePredictCall || q.Type == QueueTypeProgressiveCall
 }
 
-func (q *Queue) RequireCalendar() bool {
+func (q *Queue) IsInbound() bool {
 	switch q.Type {
 	case QueueTypeInboundCall, QueueTypeInboundChat, QueueTypeInboundIM:
-		return false
-	default:
 		return true
+	default:
+		return false
 	}
+}
+
+func (q *Queue) RequireCalendar() bool {
+	return !q.IsInbound()
 }

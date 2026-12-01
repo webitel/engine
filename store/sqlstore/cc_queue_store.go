@@ -583,13 +583,13 @@ with queues  as  (
         select distinct
                q.id queue_id,
                array_agg(distinct a.id) filter (
-                    where status = 'online'
+                    where a.status = 'online'
                     and (a.status_id is null or sp.is_system is true or spp.skill_id is not null)
                ) agent_on_ids,
-               array_agg(distinct a.id) filter ( where status = 'offline' ) agent_off_ids,
-               array_agg(distinct a.id) filter ( where status in ('pause', 'break_out') ) agent_p_ids,
+               array_agg(distinct a.id) filter ( where a.status = 'offline' ) agent_off_ids,
+               array_agg(distinct a.id) filter ( where a.status in ('pause', 'break_out') ) agent_p_ids,
                array_agg(distinct a.id) filter (
-                    where status = 'online'
+                    where a.status = 'online'
                     and (a.status_id is null or sp.is_system is true or spp.skill_id is not null)
                     and ac.state = 'waiting'
                ) free,
@@ -602,6 +602,7 @@ with queues  as  (
                array_agg(distinct a.id) total
         from queues q
             inner join call_center.cc_agent a on a.domain_id = q.domain_id
+            inner join directory.wbt_user au on au.id = a.user_id and au.deleted_at isnull
             inner join call_center.cc_agent_channel ac on ac.agent_id = a.id and ac.channel = case when q.type in (0,1,2,3,4,5) then  'call'
                                                                                 when q.type in (6) then 'chat' else 'task' end
 			inner join call_center.cc_agent_channel ac_call on ac_call.agent_id = a.id and ac_call.channel::text = 'call'

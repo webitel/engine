@@ -218,6 +218,10 @@ func (api *call) searchHistoryCall(ctx context.Context, in *engine.SearchHistory
 		}
 	}
 
+	if in.GetHideNumber() {
+		req.Fields = append(req.Fields, "hide_number")
+	}
+
 	if list, endList, err = api.ctrl.SearchHistoryCall(ctx, session, req); err != nil {
 		return nil, err
 	}
@@ -1013,7 +1017,13 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 		Schemas:          GetProtoLookups(src.Schemas),
 		QualityMetrics:   marshaProtoCallQualityMetrics(src.QualityMetrics),
 		UserAgent:        src.UserAgent,
+		HideNumber:       src.HideNumber,
 	}
+
+	if src.HideNumber {
+		item.Destination = model.HideString(item.Destination, 5, 0, 2)
+	}
+
 	if src.ParentId != nil {
 		item.ParentId = *src.ParentId
 	}
@@ -1048,6 +1058,14 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 			Id:     src.From.Id,
 			Name:   src.From.Name,
 		}
+
+		if src.HideNumber {
+			if src.From.Name == src.From.Number {
+				item.From.Name = model.HideString(item.From.Name, 5, 0, 2)
+			}
+
+			item.From.Number = model.HideString(item.From.Number, 5, 0, 2)
+		}
 	}
 
 	if src.To != nil {
@@ -1056,6 +1074,14 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 			Number: setAccessString(src.To.Number, minHideString, pref, suff, hideNumbers),
 			Id:     src.To.Id,
 			Name:   src.To.Name,
+		}
+
+		if src.HideNumber {
+			if src.To.Name == src.To.Number {
+				item.To.Name = model.HideString(item.To.Name, 5, 0, 2)
+			}
+
+			item.To.Number = model.HideString(item.To.Number, 5, 0, 2)
 		}
 	}
 
@@ -1111,6 +1137,8 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 	if src.ScoreRequired != nil {
 		item.ScoreRequired = *src.ScoreRequired
 	}
+	item.Rates = toCallRates(src.Rates)
+	item.EvaluationAgents = toEvaluationAgents(src.EvaluationAgents)
 
 	if src.AttemptId != nil {
 		item.AttemptId = *src.AttemptId
@@ -1256,6 +1284,55 @@ func toCallFileTranscriptLookups(src []*model.CallFileTranscriptLookup) []*engin
 			FileId: v.FileId,
 			File:   GetProtoLookup(v.File),
 		})
+	}
+
+	return res
+}
+
+func toCallRates(src []*model.CallRate) []*engine.HistoryCallRate {
+	if src == nil {
+		return nil
+	}
+
+	res := make([]*engine.HistoryCallRate, 0, len(src))
+	for _, v := range src {
+		r := &engine.HistoryCallRate{
+			Id:        v.Id,
+			CallId:    v.CallId,
+			RatedUser: GetProtoLookup(v.RatedUser),
+			RatedBy:   GetProtoLookup(v.RatedBy),
+			CreatedAt: v.CreatedAt,
+		}
+		if v.ScoreRequired != nil {
+			r.ScoreRequired = *v.ScoreRequired
+		}
+		if v.ScoreOptional != nil {
+			r.ScoreOptional = *v.ScoreOptional
+		}
+		res = append(res, r)
+	}
+
+	return res
+}
+
+func toEvaluationAgents(src []*model.EvaluationAgent) []*engine.HistoryCallEvaluationAgent {
+	if src == nil {
+		return nil
+	}
+
+	res := make([]*engine.HistoryCallEvaluationAgent, 0, len(src))
+	for _, v := range src {
+		r := &engine.HistoryCallEvaluationAgent{
+			CallId: v.CallId,
+			User:   GetProtoLookup(v.User),
+		}
+		if v.BridgedAt != nil {
+			r.BridgedAt = *v.BridgedAt
+		}
+		if v.RateId != nil {
+			r.RateId = *v.RateId
+		}
+		res = append(res, r)
 	}
 
 	return res
