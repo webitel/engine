@@ -42,18 +42,21 @@ func TestGetSessionFromCtxDoesNotLeakToken(t *testing.T) {
 			a := &App{sessionManager: &fakeAuthManager{
 				session: &auth_manager.Session{UserId: 1, Expire: 1},
 			}}
-			ctx := metadata.NewIncomingContext(context.Background(), tc.md)
+			ctx := metadata.NewIncomingContext(t.Context(), tc.md)
 
 			_, _, err := a.getSessionFromCtx(ctx)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
+
 			if got := err.GetId(); got != "api.context.session_expired.app_error" {
 				t.Errorf("error id = %q, want api.context.session_expired.app_error", got)
 			}
+
 			if strings.Contains(err.Error(), token) {
 				t.Errorf("logged error leaks the token: %s", err.Error())
 			}
+
 			if strings.Contains(err.ToJson(), token) {
 				t.Errorf("client error leaks the token: %s", err.ToJson())
 			}
