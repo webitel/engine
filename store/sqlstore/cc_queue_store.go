@@ -219,7 +219,7 @@ func (s SqlQueueStore) GetAllPage(ctx context.Context, domainId int64, search *m
 			and (:Q::varchar isnull or (name ilike :Q::varchar or description ilike :Q::varchar ) ))`,
 		model.Queue{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_queue.get_all.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_queue.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return queues, nil
@@ -254,7 +254,7 @@ func (s SqlQueueStore) GetAllPageByGroups(ctx context.Context, domainId int64, g
 			and (:Q::varchar isnull or (name ilike :Q::varchar or description ilike :Q::varchar ) ))`,
 		model.Queue{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_queue.get_all.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_queue.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return queues, nil
