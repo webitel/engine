@@ -86,7 +86,7 @@ func (s SqlOutboundResourceStore) CheckAccess(ctx context.Context, domainId, id 
 func (s SqlOutboundResourceStore) GetAllPage(ctx context.Context, domainId int64, search *model.SearchOutboundCallResource) ([]*model.OutboundCallResource, model.AppError) {
 	var resources []*model.OutboundCallResource
 
-	f := map[string]interface{}{
+	f := map[string]any{
 		"DomainId": domainId,
 		"Ids":      pq.Array(search.Ids),
 		"Q":        search.GetQ(),
@@ -99,7 +99,11 @@ func (s SqlOutboundResourceStore) GetAllPage(ctx context.Context, domainId int64
 		model.OutboundCallResource{}, f)
 
 	if err != nil {
-		return nil, model.NewCustomCodeError("store.sql_out_resource.get_all.app_error", fmt.Sprintf("DomainId=%v, %s", domainId, err.Error()), extractCodeFromErr(err))
+		return nil, model.NewCustomCodeError(
+			"store.sql_out_resource.get_all.app_error",
+			err.Error(),
+			extractCodeFromErr(err),
+		)
 	} else {
 		return resources, nil
 	}
@@ -126,7 +130,11 @@ func (s SqlOutboundResourceStore) GetAllPageByGroups(ctx context.Context, domain
 		model.OutboundCallResource{}, f)
 
 	if err != nil {
-		return nil, model.NewCustomCodeError("store.sql_out_resource.get_all.app_error", fmt.Sprintf("DomainId=%v, %s", domainId, err.Error()), extractCodeFromErr(err))
+		return nil, model.NewCustomCodeError(
+			"store.sql_out_resource.get_all.app_error",
+			err.Error(),
+			extractCodeFromErr(err),
+		)
 	} else {
 		return resources, nil
 	}
