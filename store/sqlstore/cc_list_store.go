@@ -89,10 +89,10 @@ func (s SqlListStore) GetAllPage(ctx context.Context, domainId int64, search *mo
 		model.List{}, f)
 
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_list.get_all.app_error", err.Error())
-	} else {
-		return list, nil
+		return nil, model.NewCustomCodeError("store.sql_list.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
+
+	return list, nil
 }
 
 func (s SqlListStore) GetAllPageByGroups(ctx context.Context, domainId int64, groups []int, search *model.SearchList) ([]*model.List, model.AppError) {
@@ -117,7 +117,7 @@ func (s SqlListStore) GetAllPageByGroups(ctx context.Context, domainId int64, gr
 		model.List{}, f)
 
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_list.get_all.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_list.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	} else {
 		return list, nil
 	}
