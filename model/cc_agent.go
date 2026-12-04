@@ -229,6 +229,14 @@ func (a Agent) DefaultOrder() string {
 	return "id"
 }
 
+func (a Agent) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"position": func(d order.Direction) order.Clauses {
+			return order.Clauses{{Expr: "position", Dir: d}}
+		},
+	}
+}
+
 func (a Agent) AllowFields() []string {
 	return []string{"id", "status", "name", "channel", "description", "status_duration", "last_status_change", "status_type",
 		"progressive_count", "user", "greeting_media", "allow_channels", "chat_count", "extra_chat_count", "supervisor", "team", "region",
