@@ -14,10 +14,11 @@ type fakeAuthManager struct {
 	auth_manager.AuthManager
 
 	session *auth_manager.Session
+	err     error
 }
 
 func (f *fakeAuthManager) GetSession(_ context.Context, _ string) (*auth_manager.Session, error) {
-	return f.session, nil
+	return f.session, f.err
 }
 
 func TestGetSessionFromCtxDoesNotLeakToken(t *testing.T) {
