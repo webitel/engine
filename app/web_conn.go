@@ -411,7 +411,6 @@ func (webCon *WebConn) IsAuthenticated() bool {
 		if err != nil {
 			webCon.Log().Error("invalid session", wlog.Err(err))
 			webCon.SetSessionToken("")
-			webCon.SetSession(nil)
 			webCon.SetSessionExpiresAt(0)
 			webCon.SendError(err)
 			return false
