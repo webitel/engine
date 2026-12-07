@@ -875,6 +875,22 @@ func offlineMembersScanLimit(search *model.SearchOfflineQueueMembers) int {
 	return offlineMembersMaxScan
 }
 
+func (s SqlMemberStore) CountOfflineQueueForAgent(ctx context.Context, domainID int64, search *model.SearchOfflineQueueMembers) (int64, model.AppError) {
+	cnt, err := s.GetMaster().WithContext(ctx).SelectInt(
+		"select x.cnt from call_center.cc_offline_members_count(:DomainID::bigint, :AgentId::integer, :Q::text) as x(cnt);",
+		map[string]any{
+			"DomainID": domainID,
+			"AgentId":  search.AgentId,
+			"Q":        search.GetQ(),
+		},
+	)
+	if err != nil {
+		return 0, model.NewCustomCodeError("store.sql_member.count_offline_queue.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return cnt, nil
+}
+
 func (s SqlMemberStore) ListOfflineQueueForAgent(ctx context.Context, domainId int64, search *model.SearchOfflineQueueMembers) ([]*model.OfflineMember, model.AppError) {
 	var att []*model.OfflineMember
 

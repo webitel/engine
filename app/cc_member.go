@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"sync"
 
 	"github.com/webitel/engine/gen/cc"
 	"github.com/webitel/engine/model"
@@ -360,10 +361,55 @@ func (app *App) DirectAgentToMember(domainId, memberId int64, communicationId in
 	return attemptId, nil
 }
 
-func (app *App) ListOfflineQueueForAgent(ctx context.Context, domainId int64, search *model.SearchOfflineQueueMembers) ([]*model.OfflineMember, bool, model.AppError) {
-	list, err := app.Store.Member().ListOfflineQueueForAgent(ctx, domainId, search)
-	if err != nil {
-		return nil, false, err
+func (app *App) ListOfflineQueueForAgent(
+	ctx context.Context,
+	domainID int64,
+	search *model.SearchOfflineQueueMembers,
+) ([]*model.OfflineMember, bool, int64, model.AppError) {
+	cancelCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		appErr    model.AppError
+		once      sync.Once
+		wg        sync.WaitGroup
+		list      []*model.OfflineMember
+		cnt       int64
+		failFirst = func(firstErr model.AppError) {
+			once.Do(func() {
+				appErr = firstErr
+
+				cancel()
+			})
+		}
+	)
+
+	wg.Go(func() {
+		l, rerr := app.Store.Member().ListOfflineQueueForAgent(cancelCtx, domainID, search)
+		if rerr != nil {
+			failFirst(rerr)
+
+			return
+		}
+
+		list = l
+	})
+
+	wg.Go(func() {
+		c, rerr := app.Store.Member().CountOfflineQueueForAgent(cancelCtx, domainID, search)
+		if rerr != nil {
+			failFirst(rerr)
+
+			return
+		}
+
+		cnt = c
+	})
+
+	wg.Wait()
+
+	if appErr != nil {
+		return nil, false, 0, appErr
 	}
 
 	search.RemoveLastElemIfNeed(&list)
@@ -374,7 +420,7 @@ func (app *App) ListOfflineQueueForAgent(ctx context.Context, domainId int64, se
 		}
 	}
 
-	return list, search.EndOfList(), nil
+	return list, search.EndOfList(), cnt, nil
 }
 
 func (app *App) ReportingAttempt(

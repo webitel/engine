@@ -24,10 +24,14 @@ func (c *Controller) DirectAgentToMember(ctx context.Context, session *auth_mana
 	return c.app.DirectAgentToMember(session.Domain(domainId), memberId, communicationId, agentId)
 }
 
-func (c *Controller) ListOfflineQueueForAgent(ctx context.Context, session *auth_manager.Session, search *model.SearchOfflineQueueMembers) ([]*model.OfflineMember, bool, model.AppError) {
+func (c *Controller) ListOfflineQueueForAgent(
+	ctx context.Context,
+	session *auth_manager.Session,
+	search *model.SearchOfflineQueueMembers,
+) ([]*model.OfflineMember, bool, int64, model.AppError) {
 	permission := session.GetPermission(model.PERMISSION_SCOPE_CC_QUEUE)
 	if !permission.CanRead() {
-		return nil, false, c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
+		return nil, false, 0, c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
 	}
 
 	return c.app.ListOfflineQueueForAgent(ctx, session.DomainId, search)

@@ -254,7 +254,7 @@ func (api *API) offlineMembers(ctx context.Context, conn *app.WebConn, req *mode
 	q, _ := req.Get("q").(string)
 	sort, _ := req.Get("sort").(string)
 
-	list, end, err := api.ctrl.ListOfflineQueueForAgent(ctx, conn.GetSession(), &model.SearchOfflineQueueMembers{
+	list, end, cnt, err := api.ctrl.ListOfflineQueueForAgent(ctx, conn.GetSession(), &model.SearchOfflineQueueMembers{
 		ListRequest: model.ListRequest{
 			Q:        q,
 			Page:     int(page),
@@ -272,6 +272,7 @@ func (api *API) offlineMembers(ctx context.Context, conn *app.WebConn, req *mode
 	res := map[string]any{
 		"items": list,
 		"next":  !end,
+		"total": cnt,
 	}
 
 	return res, nil
