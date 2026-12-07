@@ -1017,6 +1017,7 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 		QualityMetrics:   marshaProtoCallQualityMetrics(src.QualityMetrics),
 		UserAgent:        src.UserAgent,
 		HideNumber:       src.HideNumber,
+		UserTeam:         GetProtoLookup(src.UserTeam),
 	}
 
 	if src.HideNumber {
