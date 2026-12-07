@@ -25,6 +25,12 @@ const (
 	QueuePayloadProgressiveCountKey string = "progressive_count"
 	QueuePayloadMaxAgentLineKey     string = "max_agent_line"
 	QueuePayloadAgentRingtoneKey    string = "agent_ringtone"
+	// QueuePayloadCommunicationTimeoutsKey holds the dial timeout of a predictive queue per communication type:
+	// [{"type_id": 1, "timeout": 30}]. A type without an entry uses the queue's originate_timeout.
+	QueuePayloadCommunicationTimeoutsKey string = "communication_timeouts"
+	// QueuePayloadSequentialCommunicationsKey makes a predictive queue dial every communication of the member
+	// within one attempt.
+	QueuePayloadSequentialCommunicationsKey string = "sequential_communications"
 )
 
 // agentRingtonePattern accepts a plain ringtone file name, without a path.
@@ -34,6 +40,7 @@ const (
 	QueueDefaultProgressiveCountValue int = 1
 	QueueDefaultMaxAgentLine          int = 5
 	QueueAgentRingtoneMaxLength       int = 255
+	QueueCommunicationTimeoutMaxSec   int = 3600
 )
 
 type Queue struct {
@@ -359,6 +366,14 @@ func (q *Queue) IsValid() AppError {
 		return err
 	}
 
+	if err := q.validateCommunicationTimeouts(); err != nil {
+		return err
+	}
+
+	if err := q.validateSequentialCommunications(); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -476,6 +491,74 @@ func (q *Queue) validateAgentRingtone() AppError {
 			"model.cc_queue.validate.payload.agent_ringtone.invalid",
 			fmt.Sprintf("Parameter '%s' must be a file name of letters, digits, dots, dashes or underscores, up to %d characters",
 				QueuePayloadAgentRingtoneKey, QueueAgentRingtoneMaxLength),
+		)
+	}
+
+	return nil
+}
+
+// validateCommunicationTimeouts checks communication_timeouts and stores it
+// normalized: whole numbers, one entry per communication type.
+func (q *Queue) validateCommunicationTimeouts() AppError {
+	value, exists := q.Payload[QueuePayloadCommunicationTimeoutsKey]
+	if !exists || value == nil {
+		return nil
+	}
+
+	invalid := func(details string) AppError {
+		return NewBadRequestError(
+			"model.cc_queue.validate.payload.communication_timeouts.invalid",
+			fmt.Sprintf("Parameter '%s' must be a list of {\"type_id\": int, \"timeout\": int}: %s",
+				QueuePayloadCommunicationTimeoutsKey, details),
+		)
+	}
+
+	items, ok := value.([]any)
+	if !ok {
+		return invalid("not a list")
+	}
+
+	res := make([]map[string]any, 0, len(items))
+	seen := make(map[int]struct{}, len(items))
+	for i, item := range items {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			return invalid(fmt.Sprintf("item %d is not an object", i))
+		}
+
+		typeId, err := q.tryRetrieveNumberConfigurationParameter(QueuePayloadCommunicationTimeoutsKey+".type_id", entry["type_id"])
+		if err != nil || typeId <= 0 {
+			return invalid(fmt.Sprintf("item %d: type_id must be a positive integer", i))
+		}
+
+		timeout, err := q.tryRetrieveNumberConfigurationParameter(QueuePayloadCommunicationTimeoutsKey+".timeout", entry["timeout"])
+		if err != nil || timeout <= 0 || timeout > QueueCommunicationTimeoutMaxSec {
+			return invalid(fmt.Sprintf("item %d: timeout must be from 1 to %d seconds", i, QueueCommunicationTimeoutMaxSec))
+		}
+
+		if _, dup := seen[typeId]; dup {
+			return invalid(fmt.Sprintf("type_id %d is set more than once", typeId))
+		}
+		seen[typeId] = struct{}{}
+
+		res = append(res, map[string]any{"type_id": typeId, "timeout": timeout})
+	}
+
+	q.Payload[QueuePayloadCommunicationTimeoutsKey] = res
+
+	return nil
+}
+
+func (q *Queue) validateSequentialCommunications() AppError {
+	value, exists := q.Payload[QueuePayloadSequentialCommunicationsKey]
+	if !exists || value == nil {
+		return nil
+	}
+
+	if _, ok := value.(bool); !ok {
+		return NewBadRequestError(
+			"model.cc_queue.validate.payload.sequential_communications.invalid",
+			fmt.Sprintf("Parameter '%s' must be a boolean", QueuePayloadSequentialCommunicationsKey),
 		)
 	}
 
