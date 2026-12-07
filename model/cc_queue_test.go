@@ -254,6 +254,88 @@ func TestQueue_IsValid(t *testing.T) {
 			wantErr: true,
 			errCode: "model.cc_queue.validate.payload.agent_ringtone.invalid",
 		},
+		{
+			name: "predictive queue with valid communication timeouts",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: []any{
+						map[string]any{"type_id": float64(1), "timeout": float64(30)},
+						map[string]any{"type_id": "5", "timeout": 60},
+					},
+					model.QueuePayloadSequentialCommunicationsKey: true,
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: false,
+		},
+		{
+			name: "communication timeouts is not a list",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: map[string]any{"type_id": 1, "timeout": 30},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.communication_timeouts.invalid",
+		},
+		{
+			name: "communication timeout must be positive",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: []any{
+						map[string]any{"type_id": 1, "timeout": 0},
+					},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.communication_timeouts.invalid",
+		},
+		{
+			name: "communication timeout without type",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: []any{
+						map[string]any{"timeout": 30},
+					},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.communication_timeouts.invalid",
+		},
+		{
+			name: "communication timeouts with duplicated type",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: []any{
+						map[string]any{"type_id": 1, "timeout": 30},
+						map[string]any{"type_id": 1, "timeout": 40},
+					},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.communication_timeouts.invalid",
+		},
+		{
+			name: "sequential communications must be boolean",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadSequentialCommunicationsKey: "true",
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.sequential_communications.invalid",
+		},
 	}
 
 	for _, tt := range tests {
