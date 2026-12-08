@@ -291,3 +291,140 @@ func flowTagsToStrings(tags []*engine.SchemaTag) []string {
 
 	return res
 }
+
+func (api *routingSchema) SearchRoutingSchemaModules(ctx context.Context, in *engine.SearchRoutingSchemaModulesRequest) (*engine.ListRoutingSchemaModules, error) {
+	session, err := api.app.GetSessionFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &model.SearchRoutingSchemaModule{
+		ListRequest: model.ListRequest{
+			Q:       in.GetQ(),
+			Page:    int(in.GetPage()),
+			PerPage: int(in.GetSize()),
+			Sort:    in.GetSort(),
+		},
+		SchemaId: in.GetSchemaId(),
+	}
+
+	if in.GetKind() != engine.RoutingSchemaModuleKind_any {
+		req.Kind = model.NewString(in.GetKind().String())
+	}
+
+	list, endList, err := api.ctrl.SearchSchemaModules(ctx, session, req)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]*engine.RoutingSchemaModuleListItem, 0, len(list))
+	for _, v := range list {
+		item := &engine.RoutingSchemaModuleListItem{
+			Id:   v.Id,
+			Name: v.Name,
+		}
+
+		if k, ok := engine.RoutingSchemaModuleKind_value[v.Kind]; ok {
+			item.Kind = engine.RoutingSchemaModuleKind(k)
+		}
+
+		if v.GroupId != nil {
+			item.GroupId = *v.GroupId
+		}
+
+		items = append(items, item)
+	}
+
+	return &engine.ListRoutingSchemaModules{
+		Next:  !endList,
+		Items: items,
+	}, nil
+}
+
+func modulesFromProto(src []*engine.RoutingSchemaModuleItem) []*model.RoutingSchemaModuleItem {
+	if len(src) == 0 {
+		return nil
+	}
+
+	res := make([]*model.RoutingSchemaModuleItem, 0, len(src))
+	for _, v := range src {
+		switch {
+		case v.GetModule() != nil:
+			res = append(res, &model.RoutingSchemaModuleItem{
+				Kind: model.RoutingSchemaModuleKindModule,
+				Id:   v.GetModule().GetId(),
+				Name: v.GetModule().GetName(),
+			})
+		case v.GetGroup() != nil:
+			g := v.GetGroup()
+			modules := make([]model.RoutingSchemaModule, 0, len(g.GetModules()))
+
+			for _, m := range g.GetModules() {
+				modules = append(modules, model.RoutingSchemaModule{
+					Id:   m.GetId(),
+					Name: m.GetName(),
+				})
+			}
+
+			res = append(res, &model.RoutingSchemaModuleItem{
+				Kind:      model.RoutingSchemaModuleKindGroup,
+				Id:        g.GetId(),
+				Name:      g.GetName(),
+				Color:     g.GetColor(),
+				Collapsed: g.GetCollapsed(),
+				Modules:   modules,
+			})
+		default:
+			res = append(res, &model.RoutingSchemaModuleItem{})
+		}
+	}
+
+	return res
+}
+
+func modulesToProto(src []*model.RoutingSchemaModuleItem) []*engine.RoutingSchemaModuleItem {
+	if len(src) == 0 {
+		return nil
+	}
+
+	res := make([]*engine.RoutingSchemaModuleItem, 0, len(src))
+	for _, v := range src {
+		if v == nil {
+			continue
+		}
+
+		switch v.Kind {
+		case model.RoutingSchemaModuleKindModule:
+			res = append(res, &engine.RoutingSchemaModuleItem{
+				Item: &engine.RoutingSchemaModuleItem_Module{
+					Module: &engine.RoutingSchemaModule{
+						Id:   v.Id,
+						Name: v.Name,
+					},
+				},
+			})
+		case model.RoutingSchemaModuleKindGroup:
+			modules := make([]*engine.RoutingSchemaModule, 0, len(v.Modules))
+			for _, m := range v.Modules {
+				modules = append(modules, &engine.RoutingSchemaModule{
+					Id:   m.Id,
+					Name: m.Name,
+				})
+			}
+
+			res = append(res, &engine.RoutingSchemaModuleItem{
+				Item: &engine.RoutingSchemaModuleItem_Group{
+					Group: &engine.RoutingSchemaModuleGroup{
+						Id:        v.Id,
+						Name:      v.Name,
+						Color:     v.Color,
+						Collapsed: v.Collapsed,
+						Modules:   modules,
+					},
+				},
+			})
+		}
+	}
+
+	return res
+}

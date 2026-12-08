@@ -137,3 +137,12 @@ func (c *Controller) SearchSchemaTags(ctx context.Context, session *auth_manager
 
 	return c.app.GetRoutingSchemaTagsPage(ctx, session.Domain(search.DomainId), search)
 }
+
+func (c *Controller) SearchSchemaModules(ctx context.Context, session *auth_manager.Session, search *model.SearchRoutingSchemaModule) ([]*model.RoutingSchemaModuleListItem, bool, model.AppError) {
+	permission := session.GetPermission(model.PERMISSION_SCOPE_SCHEMA)
+	if !permission.CanRead() {
+		return nil, false, c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
+	}
+
+	return c.app.SearchRoutingSchemaModules(ctx, session.Domain(0), search)
+}
