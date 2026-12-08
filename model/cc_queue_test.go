@@ -336,6 +336,41 @@ func TestQueue_IsValid(t *testing.T) {
 			wantErr: true,
 			errCode: "model.cc_queue.validate.payload.sequential_communications.invalid",
 		},
+		{
+			name: "predictive queue with wait agent schema",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadWaitAgentSchemaIdKey: float64(2663),
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: false,
+		},
+		{
+			name: "wait agent schema must be positive",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadWaitAgentSchemaIdKey: 0,
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.wait_agent_schema_id.invalid",
+		},
+		{
+			name: "wait agent schema must be a number",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadWaitAgentSchemaIdKey: map[string]any{"id": 1},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.wait_agent_schema_id.invalid",
+		},
 	}
 
 	for _, tt := range tests {

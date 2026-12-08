@@ -31,6 +31,9 @@ const (
 	// QueuePayloadSequentialCommunicationsKey makes a predictive queue dial every communication of the member
 	// within one attempt.
 	QueuePayloadSequentialCommunicationsKey string = "sequential_communications"
+	// QueuePayloadWaitAgentSchemaIdKey is the routing schema a predictive queue starts for an answered member
+	// when no agent became free within max_wait_time. Not set: the call is hung up.
+	QueuePayloadWaitAgentSchemaIdKey string = "wait_agent_schema_id"
 )
 
 // agentRingtonePattern accepts a plain ringtone file name, without a path.
@@ -374,6 +377,10 @@ func (q *Queue) IsValid() AppError {
 		return err
 	}
 
+	if err := q.validateWaitAgentSchemaId(); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -545,6 +552,26 @@ func (q *Queue) validateCommunicationTimeouts() AppError {
 	}
 
 	q.Payload[QueuePayloadCommunicationTimeoutsKey] = res
+
+	return nil
+}
+
+// validateWaitAgentSchemaId checks wait_agent_schema_id and stores it as a whole number.
+func (q *Queue) validateWaitAgentSchemaId() AppError {
+	value, exists := q.Payload[QueuePayloadWaitAgentSchemaIdKey]
+	if !exists || value == nil {
+		return nil
+	}
+
+	schemaId, err := q.tryRetrieveNumberConfigurationParameter(QueuePayloadWaitAgentSchemaIdKey, value)
+	if err != nil || schemaId <= 0 {
+		return NewBadRequestError(
+			"model.cc_queue.validate.payload.wait_agent_schema_id.invalid",
+			fmt.Sprintf("Parameter '%s' must be a positive integer schema id", QueuePayloadWaitAgentSchemaIdKey),
+		)
+	}
+
+	q.Payload[QueuePayloadWaitAgentSchemaIdKey] = schemaId
 
 	return nil
 }
