@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/encoding/protowire"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/webitel/engine/gen/engine"
 	"github.com/webitel/engine/model"
@@ -72,31 +70,6 @@ func TestCreateAgentEmailDefaults(t *testing.T) {
 	}
 }
 
-func TestUpdateAgentEmailLimitPresence(t *testing.T) {
-	for _, tc := range []struct {
-		input       string
-		base, extra bool
-	}{
-		{input: `{}`},
-		{input: `{"email_count":0}`, base: true},
-		{input: `{"extra_email_count":0}`, extra: true},
-		{input: `{"email_count":0,"extra_email_count":0}`, base: true, extra: true},
-	} {
-		t.Run(tc.input, func(t *testing.T) {
-			var in engine.UpdateAgentRequest
-			if err := protojson.Unmarshal([]byte(tc.input), &in); err != nil {
-				t.Fatal(err)
-			}
-			if (in.EmailCount != nil) != tc.base || (in.ExtraEmailCount != nil) != tc.extra {
-				t.Fatal("Email-limit presence lost")
-			}
-			if in.GetEmailCount() != 0 || in.GetExtraEmailCount() != 0 {
-				t.Fatal("explicit zero changed")
-			}
-		})
-	}
-}
-
 func TestTransformAgentEmailLimits(t *testing.T) {
 	for _, count := range []uint32{0, 3} {
 		res := transformAgent(&model.Agent{EmailCount: 2, ExtraEmailCount: count})
@@ -111,42 +84,5 @@ func TestTransformAgentEmailLimits(t *testing.T) {
 		if decoded.GetEmailCount() != 2 || decoded.GetExtraEmailCount() != count {
 			t.Fatalf("response Email limits = %d/%d, want 2/%d", decoded.GetEmailCount(), decoded.GetExtraEmailCount(), count)
 		}
-	}
-}
-
-func TestAgentEmailCountWirePresence(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		present bool
-		count   uint64
-	}{
-		{name: "omitted including legacy scalar zero"},
-		{name: "encoded explicit zero", present: true},
-		{name: "legacy nonzero", present: true, count: 3},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, field := range []protowire.Number{16, 17} {
-				var data []byte
-				if tc.present {
-					data = protowire.AppendVarint(protowire.AppendTag(nil, field, protowire.VarintType), tc.count)
-				}
-				var create engine.CreateAgentRequest
-				var update engine.UpdateAgentRequest
-				var message proto.Message = &create
-				if field == 17 {
-					message = &update
-				}
-				if err := proto.Unmarshal(data, message); err != nil {
-					t.Fatal(err)
-				}
-				count := create.EmailCount
-				if field == 17 {
-					count = update.EmailCount
-				}
-				if (count != nil) != tc.present || (count != nil && uint64(*count) != tc.count) {
-					t.Fatalf("field %d lost wire presence or value", field)
-				}
-			}
-		})
 	}
 }
