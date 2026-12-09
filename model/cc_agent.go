@@ -14,6 +14,9 @@ const (
 	AgentStatusPause   = "pause"
 )
 
+// AgentDefaultEmailCount is the base Email limit of a new agent created without one.
+const AgentDefaultEmailCount uint32 = 1
+
 type AgentChannel struct {
 	Channel     string  `json:"channel"`
 	State       string  `json:"state"`
