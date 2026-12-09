@@ -1047,7 +1047,7 @@ func toEngineAgentStatusStatistics(src *model.AgentStatusStatistics) *engine.Age
 
 func createAgentEmailCount(count *uint32) uint32 {
 	if count == nil {
-		return 1
+		return model.AgentDefaultEmailCount
 	}
 	return *count
 }
