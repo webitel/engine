@@ -58,7 +58,7 @@ checks the owner, the version and a repeat, so a repeat after a lost reply gets
 the first result even when the sender is no longer the owner.
 
 A reply carries the attempt (`attempt_id`, `thread_id`, `state`,
-`attempt_version`, `projection_version`, `result`, `queue_id`,
+`attempt_version`, `projection_version`, `result`, `queue_id`, `agent_id`,
 `postponed_until`, `replayed`); a transfer carries `email` and `transferred_to`.
 An error keeps the stable id of `call_center` and maps its gRPC code to HTTP:
 `InvalidArgument`/`FailedPrecondition` 400, `Unauthenticated` 401,
