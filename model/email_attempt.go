@@ -72,6 +72,7 @@ func (s *EmailAttemptState) ToMap() map[string]any {
 		"projection_version": s.ProjectionVersion,
 		"result":             s.Result,
 		"queue_id":           s.QueueId,
+		"agent_id":           s.AgentId,
 		"postponed_until":    s.PostponedUntil,
 		"replayed":           s.Replayed,
 	}
