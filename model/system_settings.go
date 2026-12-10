@@ -13,7 +13,6 @@ import (
 const (
 	SysNameOmnichannel                       = "enable_omnichannel"
 	SysNameMemberInsertChunkSize             = "member_chunk_size"
-	SysNameSchemeVersionLimit                = "scheme_version_limit"
 	SysNameAmdCancelNotHuman                 = "amd_cancel_not_human"
 	SysNameTwoFactorAuthorization            = "enable_2fa"
 	SysNameExportSettings                    = "export_settings"
@@ -50,6 +49,17 @@ const (
 	SysNameLoginOptions                      = "login_options"
 	SysNameDefaultMembersFilter              = "default_members_filter"
 	SysNameSelfAssignedCallSoundNotification = "self_assigned_call_sound_notification"
+	SysNameRecordAllCalls                    = "record_all_calls"
+	SysNameAutoDeactivationPeriod            = "auto_deactivation_period"
+	SysNameAutoDeletionPeriod                = "auto_deletion_period"
+	SysNameMaxLoginAttempts                  = "max_login_attempts"
+	SysNameBlockLoginTime                    = "block_login_time"
+	SysNameNotificationDisplayTimeout        = "notification_display_timeout"
+)
+
+const (
+	DefaultMaxLoginAttempts = 5
+	DefaultBlockLoginTime   = 60
 )
 
 type SysValue json.RawMessage
@@ -114,14 +124,22 @@ func (s *SystemSetting) IsValid() AppError {
 	switch s.Name {
 	case SysNameOmnichannel, SysNameAmdCancelNotHuman:
 		return nil
-	case SysNameMemberInsertChunkSize, SysNameSchemeVersionLimit, SysNameSearchNumberLength,
+	case SysNameMemberInsertChunkSize, SysNameSearchNumberLength,
 		SysNamePeriodToPlaybackRecord, SysNamePushNotificationTimeout, SysNameScreenshotInterval,
-		SysNamePasswordExpiryDays, SysNamePasswordMinLength, SysNamePasswordWarningDays:
+		SysNamePasswordExpiryDays, SysNamePasswordMinLength, SysNamePasswordWarningDays,
+		SysNameMaxLoginAttempts, SysNameBlockLoginTime, SysNameNotificationDisplayTimeout:
 		value := SysValue(s.Value)
 		i := value.Int()
 
 		if i == nil || *i < 1 {
 			return NewBadRequestError("model.SystemSetting.invalid.int.value", "The value should be more than 1")
+		}
+	case SysNameAutoDeactivationPeriod, SysNameAutoDeletionPeriod:
+		value := SysValue(s.Value)
+		i := value.Int()
+
+		if i == nil || *i < 0 {
+			return NewBadRequestError("model.SystemSetting.invalid.int.value", "The value should be a non-negative integer")
 		}
 	case SysNameChatAiConnection,
 		SysNamePasswordRegExp,
@@ -159,7 +177,8 @@ func (s *SystemSetting) IsValid() AppError {
 		SysNamePasswordContainsLogin,
 		SysNameExpandContactTabs,
 		SysNameBlockAllMemberNumbers,
-		SysNameSelfAssignedCallSoundNotification:
+		SysNameSelfAssignedCallSoundNotification,
+		SysNameRecordAllCalls:
 		value := SysValue(s.Value)
 		i := value.Bool()
 
@@ -271,6 +290,42 @@ func (s *SystemSetting) ValueEquals(other *SystemSetting) bool {
 	}
 
 	return reflect.DeepEqual(a, b)
+}
+
+type SystemSettingEvent struct {
+	Name     string
+	DomainID int64
+}
+
+func NewSystemSettingEventFromRoutingKey(rk string) (*SystemSettingEvent, AppError) {
+	parts := strings.Split(rk, ".")
+	if len(parts) < 4 {
+		return nil, NewBadRequestError(
+			"model.system_settings.new_system_setting_event.invalid_rk_len",
+			fmt.Sprintf("received routing key %q with len less than 4", rk),
+		)
+	}
+
+	if parts[0] != (SystemSetting{}).EntityName() || parts[1] == "" {
+		return nil, NewBadRequestError(
+			"model.system_settings.new_system_setting_event.invalid_rk",
+			fmt.Sprintf("received unexpected routing key %q", rk),
+		)
+	}
+
+	domainID, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil || domainID <= 0 {
+		return nil, NewBadRequestError(
+			"model.system_settings.new_system_setting_event.invalid_domain_id",
+			fmt.Sprintf("received invalid domain id in routing key %q", rk),
+		)
+	}
+
+	return &SystemSettingEvent{Name: parts[1], DomainID: domainID}, nil
+}
+
+func SystemSettingCacheKey(domainID int64, name string) string {
+	return fmt.Sprintf("%d-%s", domainID, name)
 }
 
 func (s *SystemSetting) Patch(p *SystemSettingPath) {

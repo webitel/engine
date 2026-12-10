@@ -11,7 +11,7 @@ func TestAgent_EmailCount(t *testing.T) {
 	t.Parallel()
 
 	valid := func(emailCount uint32) model.Agent {
-		return model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: &emailCount}
+		return model.Agent{Team: &model.Lookup{Id: 1}, ChatCount: 1, TaskCount: 1, EmailCount: &emailCount}
 	}
 
 	for _, tc := range []struct {
@@ -65,7 +65,7 @@ func TestAgent_ExtraEmailCount(t *testing.T) {
 		{name: "uint32 maximum", count: math.MaxUint32, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: model.NewUint32(0), ExtraEmailCount: &tc.count}
+			a := model.Agent{Team: &model.Lookup{Id: 1}, ChatCount: 1, TaskCount: 1, EmailCount: model.NewUint32(0), ExtraEmailCount: &tc.count}
 			err := a.IsValid()
 			if tc.wantErr != (err != nil) {
 				t.Fatalf("IsValid() = %v, wantErr %v", err, tc.wantErr)
