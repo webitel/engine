@@ -30,7 +30,7 @@ func sameLimit(a, b *uint32) bool {
 }
 
 func (s *emailLimitsAgentStore) Get(context.Context, int64, int64) (*model.Agent, model.AppError) {
-	return &model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: u32(2), ExtraEmailCount: u32(3), EmailPostponedCount: u32(4)}, nil
+	return &model.Agent{Team: &model.Lookup{Id: 1}, ChatCount: 1, TaskCount: 1, EmailCount: u32(2), ExtraEmailCount: u32(3), EmailPostponedCount: u32(4)}, nil
 }
 
 func (s *emailLimitsAgentStore) Update(_ context.Context, a *model.Agent) (*model.Agent, model.AppError) {
@@ -74,7 +74,7 @@ func TestAgentUpdateAndPatchApplyEmailLimits(t *testing.T) {
 					})
 				} else {
 					_, err = a.UpdateAgent(context.Background(), &model.Agent{
-						ChatCount: 1, TaskCount: 1, EmailCount: tc.base, ExtraEmailCount: tc.extra, EmailPostponedCount: tc.postponed,
+						Team: &model.Lookup{Id: 1}, ChatCount: 1, TaskCount: 1, EmailCount: tc.base, ExtraEmailCount: tc.extra, EmailPostponedCount: tc.postponed,
 					})
 				}
 				if err != nil || agents.updated == nil {
