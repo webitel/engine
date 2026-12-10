@@ -370,6 +370,10 @@ func (q *Queue) IsValid() AppError {
 		return err
 	}
 
+	if err := q.validateEmailAutoRelease(); err != nil {
+		return err
+	}
+
 	if err := q.validateAgentRingtone(); err != nil {
 		return err
 	}
@@ -484,11 +488,18 @@ func (q *Queue) validateCalendar() AppError {
 		)
 	}
 
-	if q.Type == QueueTypeInboundEmail {
-		if v, ok := q.Payload[QueuePayloadEmailAutoReleaseSecKey]; ok && v != nil && !isPayloadSeconds(v) {
-			return NewBadRequestError("model.queue.valid.email_auto_release_sec",
-				"email_auto_release_sec must be an integer from 0 to 2147483647")
-		}
+	return nil
+}
+
+// validateEmailAutoRelease checks the offer deadline of an Inbound Email Queue.
+func (q *Queue) validateEmailAutoRelease() AppError {
+	if q.Type != QueueTypeInboundEmail {
+		return nil
+	}
+
+	if v, ok := q.Payload[QueuePayloadEmailAutoReleaseSecKey]; ok && v != nil && !isPayloadSeconds(v) {
+		return NewBadRequestError("model.queue.valid.email_auto_release_sec",
+			"email_auto_release_sec must be an integer from 0 to 2147483647")
 	}
 
 	return nil
