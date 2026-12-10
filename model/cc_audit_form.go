@@ -2,11 +2,14 @@ package model
 
 import (
 	"time"
+
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 )
 
 type AuditForm struct {
-	Id int32 `json:"id" db:"id"`
 	AclRecord
+
+	ID          int32     `json:"id" db:"id"`
 	Name        string    `json:"name" db:"name"`
 	Description string    `json:"description" db:"description"`
 	Enabled     bool      `json:"enabled" db:"enabled"`
@@ -82,6 +85,26 @@ func (AuditForm) DefaultFields() []string {
 
 func (AuditForm) EntityName() string {
 	return "cc_audit_form_view"
+}
+
+func (AuditForm) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"team_first": func(d order.Direction) order.Clauses {
+			return order.Clauses{
+				{
+					Expr: `CASE WHEN t.team_ids && ARRAY(
+						SELECT a.team_id FROM call_center.cc_agent a
+						WHERE a.user_id = :TeamUserID::int8 AND a.team_id NOTNULL
+					) THEN 0 ELSE 1 END`,
+					Dir: d,
+				},
+				{
+					Expr: "t.name",
+					Dir:  d,
+				},
+			}
+		},
+	}
 }
 
 func (af *AuditForm) IsValid() AppError {
