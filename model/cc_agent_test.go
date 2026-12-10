@@ -11,7 +11,7 @@ func TestAgent_EmailCount(t *testing.T) {
 	t.Parallel()
 
 	valid := func(emailCount uint32) model.Agent {
-		return model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: emailCount}
+		return model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: &emailCount}
 	}
 
 	for _, tc := range []struct {
@@ -36,16 +36,16 @@ func TestAgent_EmailCount(t *testing.T) {
 	}
 
 	t.Run("patch changes only the given limit", func(t *testing.T) {
-		a := model.Agent{ChatCount: 3, EmailCount: 2}
+		a := model.Agent{ChatCount: 3, EmailCount: model.NewUint32(2)}
 		a.Patch(&model.AgentPatch{})
-		if a.EmailCount != 2 {
-			t.Fatalf("patch without email_count changed it to %d", a.EmailCount)
+		if *a.EmailCount != 2 {
+			t.Fatalf("patch without email_count changed it to %d", *a.EmailCount)
 		}
 
 		five := uint32(5)
 		a.Patch(&model.AgentPatch{EmailCount: &five})
-		if a.EmailCount != 5 || a.ChatCount != 3 {
-			t.Fatalf("got email_count %d, chat_count %d", a.EmailCount, a.ChatCount)
+		if *a.EmailCount != 5 || a.ChatCount != 3 {
+			t.Fatalf("got email_count %d, chat_count %d", *a.EmailCount, a.ChatCount)
 		}
 	})
 }
@@ -65,7 +65,7 @@ func TestAgent_ExtraEmailCount(t *testing.T) {
 		{name: "uint32 maximum", count: math.MaxUint32, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: 0, ExtraEmailCount: tc.count}
+			a := model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: model.NewUint32(0), ExtraEmailCount: &tc.count}
 			err := a.IsValid()
 			if tc.wantErr != (err != nil) {
 				t.Fatalf("IsValid() = %v, wantErr %v", err, tc.wantErr)
@@ -93,10 +93,10 @@ func TestAgent_EmailLimitsPatchIndependently(t *testing.T) {
 		{name: "both limits", patch: model.AgentPatch{EmailCount: &five, ExtraEmailCount: &zero}, base: 5, extra: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := model.Agent{ChatCount: 4, ExtraChatCount: 6, TaskCount: 7, EmailCount: 2, ExtraEmailCount: 3}
+			a := model.Agent{ChatCount: 4, ExtraChatCount: 6, TaskCount: 7, EmailCount: model.NewUint32(2), ExtraEmailCount: model.NewUint32(3)}
 			a.Patch(&tc.patch)
-			if a.EmailCount != tc.base || a.ExtraEmailCount != tc.extra {
-				t.Fatalf("Email limits = %d/%d, want %d/%d", a.EmailCount, a.ExtraEmailCount, tc.base, tc.extra)
+			if *a.EmailCount != tc.base || *a.ExtraEmailCount != tc.extra {
+				t.Fatalf("Email limits = %d/%d, want %d/%d", *a.EmailCount, *a.ExtraEmailCount, tc.base, tc.extra)
 			}
 			if a.ChatCount != 4 || a.ExtraChatCount != 6 || a.TaskCount != 7 {
 				t.Fatal("Email patch changed other channel limits")
@@ -124,11 +124,11 @@ func TestAgent_EmailPostponedCount(t *testing.T) {
 	}
 
 	one, three := uint32(1), uint32(3)
-	b := model.Agent{EmailCount: 2, EmailPostponedCount: &one}
+	b := model.Agent{EmailCount: model.NewUint32(2), EmailPostponedCount: &one}
 	b.Patch(&model.AgentPatch{EmailPostponedCount: &three})
 	three = 4
-	if b.EmailPostponedCount == nil || *b.EmailPostponedCount != 3 || b.EmailCount != 2 {
-		t.Fatalf("got email_postponed_count %v, email_count %d", b.EmailPostponedCount, b.EmailCount)
+	if b.EmailPostponedCount == nil || *b.EmailPostponedCount != 3 || *b.EmailCount != 2 {
+		t.Fatalf("got email_postponed_count %v, email_count %d", b.EmailPostponedCount, *b.EmailCount)
 	}
 	b.Patch(&model.AgentPatch{EmailCount: &one})
 	if b.EmailPostponedCount == nil || *b.EmailPostponedCount != 3 {

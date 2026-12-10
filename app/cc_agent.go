@@ -55,7 +55,7 @@ func (app *App) GetAgentById(ctx context.Context, domainId, id int64) (*model.Ag
 	return app.Store.Agent().Get(ctx, domainId, id)
 }
 
-func (app *App) UpdateAgent(ctx context.Context, agent *model.Agent, limits model.AgentEmailLimits) (*model.Agent, model.AppError) {
+func (app *App) UpdateAgent(ctx context.Context, agent *model.Agent) (*model.Agent, model.AppError) {
 	oldAgent, err := app.GetAgentById(ctx, agent.DomainId, agent.Id)
 	if err != nil {
 		return nil, err
@@ -72,16 +72,14 @@ func (app *App) UpdateAgent(ctx context.Context, agent *model.Agent, limits mode
 	oldAgent.AllowChannels = agent.AllowChannels
 	oldAgent.ChatCount = agent.ChatCount
 	oldAgent.ExtraChatCount = agent.ExtraChatCount
-	if limits.Base != nil {
-		oldAgent.EmailCount = *limits.Base
+	if agent.EmailCount != nil {
+		oldAgent.EmailCount = agent.EmailCount
 	}
-	if limits.Extra != nil {
-		oldAgent.ExtraEmailCount = *limits.Extra
+	if agent.ExtraEmailCount != nil {
+		oldAgent.ExtraEmailCount = agent.ExtraEmailCount
 	}
-	if limits.NoPostponedLimit {
-		oldAgent.EmailPostponedCount = nil
-	} else if limits.Postponed != nil {
-		oldAgent.EmailPostponedCount = model.NewUint32(*limits.Postponed)
+	if agent.EmailPostponedCount != nil {
+		oldAgent.EmailPostponedCount = agent.EmailPostponedCount
 	}
 	oldAgent.Supervisor = agent.Supervisor
 	oldAgent.Team = agent.Team
@@ -95,7 +93,7 @@ func (app *App) UpdateAgent(ctx context.Context, agent *model.Agent, limits mode
 		return nil, err
 	}
 
-	oldAgent, err = app.Store.Agent().Update(ctx, oldAgent, limits)
+	oldAgent, err = app.Store.Agent().Update(ctx, oldAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -115,10 +113,7 @@ func (a *App) PatchAgent(ctx context.Context, domainId, id int64, patch *model.A
 		return nil, err
 	}
 
-	oldAgent, err = a.Store.Agent().Update(ctx, oldAgent, model.AgentEmailLimits{
-		Base: patch.EmailCount, Extra: patch.ExtraEmailCount, Postponed: patch.EmailPostponedCount,
-		NoPostponedLimit: patch.NoPostponedLimit,
-	})
+	oldAgent, err = a.Store.Agent().Update(ctx, oldAgent)
 	if err != nil {
 		return nil, err
 	}

@@ -407,7 +407,7 @@ func (s SqlAgentStore) Get(ctx context.Context, domainId, id int64) (*model.Agen
 	}
 }
 
-func (s SqlAgentStore) Update(ctx context.Context, agent *model.Agent, limits model.AgentEmailLimits) (*model.Agent, model.AppError) {
+func (s SqlAgentStore) Update(ctx context.Context, agent *model.Agent) (*model.Agent, model.AppError) {
 	err := s.GetMaster().WithContext(ctx).SelectOne(&agent, `with a as (
 			update call_center.cc_agent
 			set user_id = :UserId,
@@ -419,9 +419,9 @@ func (s SqlAgentStore) Update(ctx context.Context, agent *model.Agent, limits mo
 				allow_channels = :AllowChannels,
 				chat_count = :ChatCount,
 				extra_chat_count = :ExtraChatCount,
-				email_count = coalesce(:EmailCount::smallint, email_count),
-				extra_email_count = coalesce(:ExtraEmailCount::smallint, extra_email_count),
-				email_postponed_count = case when :NoPostponedLimit then null else coalesce(:EmailPostponedCount::smallint, email_postponed_count) end,
+				email_count = :EmailCount,
+				extra_email_count = :ExtraEmailCount,
+				email_postponed_count = :EmailPostponedCount,
 				supervisor_ids = :SupervisorIds,
 				team_id = :TeamId,
 				region_id = :RegionId,
@@ -483,10 +483,9 @@ func (s SqlAgentStore) Update(ctx context.Context, agent *model.Agent, limits mo
 		"AllowChannels":       pq.Array(agent.AllowChannels),
 		"ChatCount":           agent.ChatCount,
 		"ExtraChatCount":      agent.ExtraChatCount,
-		"EmailCount":          limits.Base,
-		"ExtraEmailCount":     limits.Extra,
-		"EmailPostponedCount": limits.Postponed,
-		"NoPostponedLimit":    limits.NoPostponedLimit,
+		"EmailCount":          agent.EmailCount,
+		"ExtraEmailCount":     agent.ExtraEmailCount,
+		"EmailPostponedCount": agent.EmailPostponedCount,
 		"SupervisorIds":       pq.Array(model.LookupIds(agent.Supervisor)),
 		"TeamId":              agent.Team.GetSafeId(),
 		"RegionId":            agent.Region.GetSafeId(),
