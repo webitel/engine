@@ -20,8 +20,17 @@ type emailLimitsAgentStore struct {
 	updated *model.Agent
 }
 
+func u32(v uint32) *uint32 { return &v }
+
+func sameLimit(a, b *uint32) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func (s *emailLimitsAgentStore) Get(context.Context, int64, int64) (*model.Agent, model.AppError) {
-	return &model.Agent{Team: &model.Lookup{Id: 1}, ChatCount: 1, TaskCount: 1, EmailCount: model.NewUint32(2), ExtraEmailCount: model.NewUint32(3)}, nil
+	return &model.Agent{Team: &model.Lookup{Id: 1}, ChatCount: 1, TaskCount: 1, EmailCount: u32(2), ExtraEmailCount: u32(3), EmailPostponedCount: u32(4)}, nil
 }
 
 func (s *emailLimitsAgentStore) Update(_ context.Context, a *model.Agent) (*model.Agent, model.AppError) {
@@ -37,34 +46,43 @@ func TestAgentUpdateAndPatchApplyEmailLimits(t *testing.T) {
 			method = "Patch"
 		}
 		for _, tc := range []struct {
-			name        string
-			base, extra *uint32
-			wantBase    uint32
-			wantExtra   uint32
+			name                   string
+			base, extra, postponed *uint32
+			clearPostponed         bool
+			wantBase               uint32
+			wantExtra              uint32
+			wantPostponed          *uint32
 		}{
-			{name: "omitted", wantBase: 2, wantExtra: 3},
-			{name: "zero base", base: &zero, wantBase: 0, wantExtra: 3},
-			{name: "zero Extra", extra: &zero, wantBase: 2, wantExtra: 0},
-			{name: "both", base: &five, extra: &zero, wantBase: 5, wantExtra: 0},
+			{name: "omitted", wantBase: 2, wantExtra: 3, wantPostponed: u32(4)},
+			{name: "zero base", base: &zero, wantBase: 0, wantExtra: 3, wantPostponed: u32(4)},
+			{name: "zero Extra", extra: &zero, wantBase: 2, wantExtra: 0, wantPostponed: u32(4)},
+			{name: "zero postponed", postponed: &zero, wantBase: 2, wantExtra: 3, wantPostponed: u32(0)},
+			{name: "clear postponed", clearPostponed: true, wantBase: 2, wantExtra: 3, wantPostponed: nil},
+			{name: "all", base: &five, extra: &zero, postponed: &five, wantBase: 5, wantExtra: 0, wantPostponed: u32(5)},
 		} {
+			if tc.clearPostponed && !patch {
+				continue // only a Patch mask can remove the postponed limit
+			}
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				agents := &emailLimitsAgentStore{}
 				a := &App{Store: emailLimitsStore{agent: agents}}
 				var err model.AppError
 				if patch {
 					_, err = a.PatchAgent(context.Background(), 1, 2, &model.AgentPatch{
-						EmailCount: tc.base, ExtraEmailCount: tc.extra,
+						EmailCount: tc.base, ExtraEmailCount: tc.extra, EmailPostponedCount: tc.postponed,
+						NoPostponedLimit: tc.clearPostponed,
 					})
 				} else {
 					_, err = a.UpdateAgent(context.Background(), &model.Agent{
-						Team: &model.Lookup{Id: 1}, ChatCount: 1, TaskCount: 1, EmailCount: tc.base, ExtraEmailCount: tc.extra,
+						Team: &model.Lookup{Id: 1}, ChatCount: 1, TaskCount: 1, EmailCount: tc.base, ExtraEmailCount: tc.extra, EmailPostponedCount: tc.postponed,
 					})
 				}
 				if err != nil || agents.updated == nil {
 					t.Fatalf("update failed: %v", err)
 				}
-				if got := agents.updated; *got.EmailCount != tc.wantBase || *got.ExtraEmailCount != tc.wantExtra {
-					t.Fatalf("Email limits = %d/%d, want %d/%d", *got.EmailCount, *got.ExtraEmailCount, tc.wantBase, tc.wantExtra)
+				if got := agents.updated; *got.EmailCount != tc.wantBase || *got.ExtraEmailCount != tc.wantExtra || !sameLimit(got.EmailPostponedCount, tc.wantPostponed) {
+					t.Fatalf("Email limits = %d/%d/%v, want %d/%d/%v", *got.EmailCount, *got.ExtraEmailCount, got.EmailPostponedCount,
+						tc.wantBase, tc.wantExtra, tc.wantPostponed)
 				}
 			})
 		}

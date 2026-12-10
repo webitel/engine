@@ -117,6 +117,9 @@ func (app *App) UpdateAgent(ctx context.Context, agent *model.Agent) (*model.Age
 	if agent.ExtraEmailCount != nil {
 		oldAgent.ExtraEmailCount = agent.ExtraEmailCount
 	}
+	if agent.EmailPostponedCount != nil {
+		oldAgent.EmailPostponedCount = agent.EmailPostponedCount
+	}
 	oldAgent.Supervisor = agent.Supervisor
 	oldAgent.Team = agent.Team
 	oldAgent.Region = agent.Region

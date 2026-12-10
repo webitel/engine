@@ -86,3 +86,20 @@ func TestTransformAgentEmailLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestTransformAgentEmailPostponedCount(t *testing.T) {
+	zero, five := uint32(0), uint32(5)
+	for _, limit := range []*uint32{nil, &zero, &five} {
+		data, err := protojson.Marshal(transformAgent(&model.Agent{EmailPostponedCount: limit}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded engine.Agent
+		if err := protojson.Unmarshal(data, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if (decoded.EmailPostponedCount == nil) != (limit == nil) || (limit != nil && *decoded.EmailPostponedCount != *limit) {
+			t.Fatalf("response postponed limit = %v, want %v (%s)", decoded.EmailPostponedCount, limit, data)
+		}
+	}
+}
