@@ -43,8 +43,8 @@ type Agent struct {
 	AllowChannels         StringArray    `json:"allow_channels" db:"allow_channels"`
 	ChatCount             uint32         `json:"chat_count" db:"chat_count"`
 	ExtraChatCount        uint32         `json:"extra_chat_count" db:"extra_chat_count"`
-	EmailCount            uint32         `json:"email_count" db:"email_count"`
-	ExtraEmailCount       uint32         `json:"extra_email_count" db:"extra_email_count"`
+	EmailCount            *uint32        `json:"email_count" db:"email_count"`
+	ExtraEmailCount       *uint32        `json:"extra_email_count" db:"extra_email_count"`
 	EmailPostponedCount   *uint32        `json:"email_postponed_count" db:"email_postponed_count"` // nil: no limit
 	Supervisor            []*Lookup      `json:"supervisor" db:"supervisor"`
 	Team                  *Lookup        `json:"team" db:"team"`
@@ -59,15 +59,6 @@ type Agent struct {
 
 	UserPresenceStatus StringArray `json:"user_presence_status" db:"user_presence_status"`
 	StatusType         string      `json:"status_type" db:"status_type"`
-}
-
-// Nil fields preserve the current database limits during an update.
-type AgentEmailLimits struct {
-	Base      *uint32
-	Extra     *uint32
-	Postponed *uint32
-	// NoPostponedLimit removes the postponed limit; Postponed is ignored then.
-	NoPostponedLimit bool
 }
 
 type AgentPatch struct {
@@ -215,10 +206,10 @@ func (a *Agent) Patch(patch *AgentPatch) {
 	}
 
 	if patch.EmailCount != nil {
-		a.EmailCount = *patch.EmailCount
+		a.EmailCount = NewUint32(*patch.EmailCount)
 	}
 	if patch.ExtraEmailCount != nil {
-		a.ExtraEmailCount = *patch.ExtraEmailCount
+		a.ExtraEmailCount = NewUint32(*patch.ExtraEmailCount)
 	}
 	if patch.NoPostponedLimit {
 		a.EmailPostponedCount = nil
@@ -442,10 +433,10 @@ func (a *Agent) IsValid() AppError {
 		return NewBadRequestError("model.Agent.valid.ChatCount", "The chat count should be more or equal 1")
 	}
 	// Email limits are smallint; 0 disables only that slot type.
-	if a.EmailCount > math.MaxInt16 {
+	if a.EmailCount != nil && *a.EmailCount > math.MaxInt16 {
 		return NewBadRequestError("model.Agent.valid.EmailCount", fmt.Sprintf("The email count should be less or equal %d", math.MaxInt16))
 	}
-	if a.ExtraEmailCount > math.MaxInt16 {
+	if a.ExtraEmailCount != nil && *a.ExtraEmailCount > math.MaxInt16 {
 		return NewBadRequestError("model.Agent.valid.ExtraEmailCount", fmt.Sprintf("The extra email count should be less or equal %d", math.MaxInt16))
 	}
 	// cc_agent.email_postponed_count is smallint; nil means no limit, 0 disables postponing.
