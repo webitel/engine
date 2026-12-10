@@ -77,11 +77,11 @@ type Store interface {
 	PresetQuery() PresetQueryStore
 	SystemSettings() SystemSettingsStore
 	WebHook() WebHookStore
-	SchemeVersion() SchemeVersionsStore
 	SchemeVariable() SchemeVariablesStore
 	SocketSession() SocketSessionStore
 	Feedback() FeedbackStore
 	OnlineSkills() OnlineSkillsStore
+	UserNotification() UserNotificationStore
 }
 
 // todo deprecated
@@ -163,6 +163,8 @@ type AgentStore interface {
 	/*Lookups*/
 	LookupNotExistsUsers(ctx context.Context, domainId int64, search *model.SearchAgentUser) ([]*model.AgentUser, model.AppError)
 	LookupNotExistsUsersByGroups(ctx context.Context, domainId int64, groups []int, search *model.SearchAgentUser) ([]*model.AgentUser, model.AppError)
+	IsUserDeactivated(ctx context.Context, domainId, userId int64) (bool, model.AppError)
+	DeactivatedAgents(ctx context.Context, domainId int64, agentIds []int64) ([]int64, model.AppError)
 
 	StatusStatistic(ctx context.Context, domainId, supervisorUserId int64, groups []int, access auth_manager.PermissionAccess, search *model.SearchAgentStatusStatistic) ([]*model.AgentStatusStatistics, model.AppError)
 	SupervisorAgentItem(ctx context.Context, domainId, agentId int64, t *model.FilterBetween) (*model.SupervisorAgentItem, model.AppError)
@@ -222,13 +224,13 @@ type OutboundResourceStore interface {
 	Update(ctx context.Context, resource *model.OutboundCallResource) (*model.OutboundCallResource, model.AppError)
 	Delete(ctx context.Context, domainId, id int64) model.AppError
 
-	SaveDisplay(ctx context.Context, d *model.ResourceDisplay) (*model.ResourceDisplay, model.AppError)
-	SaveDisplays(ctx context.Context, resourceId int64, d []*model.ResourceDisplay) ([]*model.ResourceDisplay, model.AppError)
+	SaveDisplay(ctx context.Context, domainID int64, d *model.ResourceDisplay) (*model.ResourceDisplay, model.AppError)
+	SaveDisplays(ctx context.Context, resourceId, domainID int64, d []*model.ResourceDisplay) ([]*model.ResourceDisplay, model.AppError)
 	GetDisplayAllPage(ctx context.Context, domainId, resourceId int64, search *model.SearchResourceDisplay) ([]*model.ResourceDisplay, model.AppError)
 	GetDisplay(ctx context.Context, domainId, resourceId, id int64) (*model.ResourceDisplay, model.AppError)
 	UpdateDisplay(ctx context.Context, domainId int64, display *model.ResourceDisplay) (*model.ResourceDisplay, model.AppError)
 	DeleteDisplay(ctx context.Context, domainId, resourceId, id int64) model.AppError
-	DeleteDisplays(ctx context.Context, resourceId int64, ids []int64) model.AppError
+	DeleteDisplays(ctx context.Context, resourceId, domainID int64, ids []int64) model.AppError
 }
 
 type OutboundResourceGroupStore interface {
@@ -322,6 +324,7 @@ type CommunicationTypeStore interface {
 	Create(ctx context.Context, domainId int64, comm *model.CommunicationType) (*model.CommunicationType, model.AppError)
 	GetAllPage(ctx context.Context, domainId int64, search *model.SearchCommunicationType) ([]*model.CommunicationType, model.AppError)
 	Get(ctx context.Context, domainId, id int64) (*model.CommunicationType, model.AppError)
+	GetDefault(ctx context.Context, domainID int64, channel string) (*model.CommunicationType, model.AppError)
 	Update(ctx context.Context, domainId int64, cType *model.CommunicationType) (*model.CommunicationType, model.AppError)
 	Delete(ctx context.Context, domainId, id int64) model.AppError
 }
@@ -333,13 +336,12 @@ type MemberStore interface {
 	GetMaxCommunicationsCount(ctx context.Context, domainId int64, search *model.SearchMemberRequest) (int, model.AppError)
 	Get(ctx context.Context, domainId, queueId, id int64) (*model.Member, model.AppError)
 	Update(ctx context.Context, domainId int64, member *model.Member) (*model.Member, model.AppError)
-	Delete(ctx context.Context, queueId, id int64) model.AppError
+	Delete(ctx context.Context, queueId, id int64, force bool) model.AppError
 	MultiDelete(ctx context.Context, domainId int64, del *model.MultiDeleteMembers, withoutMembers bool) ([]*model.Member, model.AppError)
 	ResetMembers(ctx context.Context, domainId int64, req *model.ResetMembers) (int64, model.AppError)
 	ResetMembersCount(ctx context.Context, domainID int64, query *model.ResetMembersCountQuery) (int64, model.AppError)
 
 	// Move to new store
-	AttemptsList(ctx context.Context, memberId int64) ([]*model.MemberAttempt, model.AppError) // FIXME
 	SearchAttempts(ctx context.Context, domainId int64, search *model.SearchAttempts) ([]*model.Attempt, model.AppError)
 	SearchAttemptsHistory(ctx context.Context, domainId int64, search *model.SearchAttempts) ([]*model.AttemptHistory, model.AppError)
 	ListOfflineQueueForAgent(ctx context.Context, domainId int64, search *model.SearchOfflineQueueMembers) ([]*model.OfflineMember, model.AppError)
@@ -347,9 +349,9 @@ type MemberStore interface {
 
 	// Appointments
 	GetAppointmentWidget(ctx context.Context, uri string) (*model.AppointmentWidget, model.AppError)
-	GetAppointment(ctx context.Context, memberId int64) (*model.Appointment, model.AppError)
+	GetAppointment(ctx context.Context, memberId, domainID, queueID int64) (*model.Appointment, model.AppError)
 	CreateAppointment(ctx context.Context, profile *model.AppointmentProfile, app *model.Appointment) (*model.Appointment, model.AppError)
-	CancelAppointment(ctx context.Context, memberId int64, reason string) model.AppError
+	CancelAppointment(ctx context.Context, memberID, domainID int64, reason string) model.AppError
 	QueueId(ctx context.Context, domainId, memberId int64) (int64, model.AppError)
 	AttemptAgentUserId(ctx context.Context, domainId, attemptId int64) (int64, model.AppError)
 	GetUserTimezone(ctx context.Context, userId int64) (string, model.AppError)
@@ -382,8 +384,8 @@ type ListStore interface {
 	Delete(ctx context.Context, domainId, id int64) model.AppError
 
 	// Communications
-	CreateCommunication(ctx context.Context, comm *model.ListCommunication) (*model.ListCommunication, model.AppError)
-	BulkCreateCommunication(ctx context.Context, listID int64, communications []*model.ListCommunication) ([]*model.ListCommunication, model.AppError)
+	CreateCommunication(ctx context.Context, domainID int64, comm *model.ListCommunication) (*model.ListCommunication, model.AppError)
+	BulkCreateCommunication(ctx context.Context, listID, domainID int64, communications []*model.ListCommunication) ([]*model.ListCommunication, model.AppError)
 	GetAllPageCommunication(ctx context.Context, domainId, listId int64, search *model.SearchListCommunication) ([]*model.ListCommunication, model.AppError)
 	GetCommunication(ctx context.Context, domainId, listId, id int64) (*model.ListCommunication, model.AppError)
 	UpdateCommunication(ctx context.Context, domainId int64, communication *model.ListCommunication) (*model.ListCommunication, model.AppError)
@@ -409,13 +411,11 @@ type CallStore interface {
 	BlindTransferInfo(ctx context.Context, id string) (*model.BlindTransferInfo, model.AppError)
 	TransferInfo(ctx context.Context, id string, domainId int64, queueId, agentId *int) (*model.TransferInfo, model.AppError)
 
-	CreateAnnotation(ctx context.Context, annotation *model.CallAnnotation) (*model.CallAnnotation, model.AppError)
-	GetAnnotation(ctx context.Context, id int64) (*model.CallAnnotation, model.AppError)
+	CreateAnnotation(ctx context.Context, domainID int64, annotation *model.CallAnnotation) (*model.CallAnnotation, model.AppError)
 	UpdateAnnotation(ctx context.Context, domainId int64, annotation *model.CallAnnotation) (*model.CallAnnotation, model.AppError)
-	DeleteAnnotation(ctx context.Context, id int64) model.AppError
+	DeleteAnnotation(ctx context.Context, id, domainID int64, callID string) (*model.CallAnnotation, model.AppError)
 	GetEavesdropInfo(ctx context.Context, domainId int64, id string) (*model.EavesdropInfo, model.AppError)
 
-	GetOwnerUserCall(ctx context.Context, id string) (*int64, time.Time, model.AppError)
 	UpdateHistoryCall(ctx context.Context, domainId int64, id string, upd *model.HistoryCallPatch) model.AppError
 	SetContactId(ctx context.Context, domainId int64, id string, contactId int64) (*model.CallDomain, model.AppError)
 
@@ -514,6 +514,7 @@ type AuditRateStore interface {
 	Update(ctx context.Context, domainId int64, rate *model.AuditRate) (*model.AuditRate, model.AppError)
 	Delete(ctx context.Context, domainId, id int64) model.AppError
 	ValidateChatRate(ctx context.Context, domainId int64, conversationId string) (*int64, time.Time, model.AppError)
+	ValidateCallRate(ctx context.Context, domainId int64, callId string) (*int64, time.Time, model.AppError)
 }
 
 type PresetQueryStore interface {
@@ -526,6 +527,7 @@ type PresetQueryStore interface {
 
 type SystemSettingsStore interface {
 	Create(ctx context.Context, domainId int64, setting *model.SystemSetting) (*model.SystemSetting, model.AppError)
+	CreateDefaults(ctx context.Context, domainID int64) model.AppError
 	GetAllPage(ctx context.Context, domainId int64, search *model.SearchSystemSetting) ([]*model.SystemSetting, model.AppError)
 	Get(ctx context.Context, domainId int64, id int32) (*model.SystemSetting, model.AppError)
 	Update(ctx context.Context, domainId int64, setting *model.SystemSetting) (*model.SystemSetting, model.AppError)
@@ -540,10 +542,6 @@ type WebHookStore interface {
 	Get(ctx context.Context, domainId int64, id int32) (*model.WebHook, model.AppError)
 	Update(ctx context.Context, domainId int64, hook *model.WebHook) (*model.WebHook, model.AppError)
 	Delete(ctx context.Context, domainId int64, id int32) model.AppError
-}
-
-type SchemeVersionsStore interface {
-	Search(ctx context.Context, searchOpts *model.ListRequest, filters any) ([]*model.SchemeVersion, model.AppError)
 }
 
 type SchemeVariablesStore interface {
@@ -684,4 +682,10 @@ func applyFilter(filter *model.Filter, columnsAlias map[string]string) squirrel.
 		result = squirrel.Eq{columnName: filter.Value}
 	}
 	return result
+}
+
+type UserNotificationStore interface {
+	GetAllPage(ctx context.Context, domainId, userId int64, search *model.SearchUserNotification) ([]*model.UserNotification, model.AppError)
+	Count(ctx context.Context, domainId, userId int64, search *model.SearchUserNotification) (int64, model.AppError)
+	MarkRead(ctx context.Context, domainId, userId int64, ids []int64, all bool) (int64, model.AppError)
 }
