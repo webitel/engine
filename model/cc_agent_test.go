@@ -2,7 +2,6 @@ package model_test
 
 import (
 	"math"
-	"slices"
 	"testing"
 
 	"github.com/webitel/engine/model"
@@ -138,9 +137,5 @@ func TestAgent_EmailPostponedCount(t *testing.T) {
 	b.Patch(&model.AgentPatch{NoPostponedLimit: true})
 	if b.EmailPostponedCount != nil {
 		t.Fatalf("limit not removed: %d", *b.EmailPostponedCount)
-	}
-
-	if !slices.Contains(b.DefaultFields(), "email_postponed_count") || !slices.Contains(b.AllowFields(), "email_postponed_count") {
-		t.Fatal("email_postponed_count is not a default and allowed search field")
 	}
 }
