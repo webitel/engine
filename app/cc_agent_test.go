@@ -17,38 +17,19 @@ func (s emailLimitsStore) Agent() store.AgentStore { return s.agent }
 
 type emailLimitsAgentStore struct {
 	store.AgentStore
-	t       *testing.T
-	limits  model.AgentEmailLimits
-	updated bool
+	updated *model.Agent
 }
 
 func (s *emailLimitsAgentStore) Get(context.Context, int64, int64) (*model.Agent, model.AppError) {
-	return &model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: 2, ExtraEmailCount: 3}, nil
+	return &model.Agent{ChatCount: 1, TaskCount: 1, EmailCount: model.NewUint32(2), ExtraEmailCount: model.NewUint32(3)}, nil
 }
 
-func (s *emailLimitsAgentStore) Update(_ context.Context, a *model.Agent, limits model.AgentEmailLimits) (*model.Agent, model.AppError) {
-	s.t.Helper()
-	if limits != s.limits {
-		s.t.Fatal("Update lost Email-limit presence")
-	}
-	// Model a newer database value; this checks forwarding, not PostgreSQL locking.
-	wantBase, wantExtra := uint32(2), uint32(3)
-	currentBase, currentExtra := uint32(9), uint32(8)
-	if limits.Base != nil {
-		wantBase, currentBase = *limits.Base, *limits.Base
-	}
-	if limits.Extra != nil {
-		wantExtra, currentExtra = *limits.Extra, *limits.Extra
-	}
-	if a.EmailCount != wantBase || a.ExtraEmailCount != wantExtra {
-		s.t.Fatal("Email limits were not applied before validation and persistence")
-	}
-	a.EmailCount, a.ExtraEmailCount = currentBase, currentExtra
-	s.updated = true
+func (s *emailLimitsAgentStore) Update(_ context.Context, a *model.Agent) (*model.Agent, model.AppError) {
+	s.updated = a
 	return a, nil
 }
 
-func TestAgentUpdateAndPatchPreserveEmailLimitPresence(t *testing.T) {
+func TestAgentUpdateAndPatchApplyEmailLimits(t *testing.T) {
 	zero, five := uint32(0), uint32(5)
 	for _, patch := range []bool{false, true} {
 		method := "Update"
@@ -61,31 +42,29 @@ func TestAgentUpdateAndPatchPreserveEmailLimitPresence(t *testing.T) {
 			wantBase    uint32
 			wantExtra   uint32
 		}{
-			{name: "omitted", wantBase: 9, wantExtra: 8},
-			{name: "zero base", base: &zero, wantBase: 0, wantExtra: 8},
-			{name: "zero Extra", extra: &zero, wantBase: 9, wantExtra: 0},
+			{name: "omitted", wantBase: 2, wantExtra: 3},
+			{name: "zero base", base: &zero, wantBase: 0, wantExtra: 3},
+			{name: "zero Extra", extra: &zero, wantBase: 2, wantExtra: 0},
 			{name: "both", base: &five, extra: &zero, wantBase: 5, wantExtra: 0},
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
-				limits := model.AgentEmailLimits{Base: tc.base, Extra: tc.extra}
-				agents := &emailLimitsAgentStore{t: t, limits: limits}
+				agents := &emailLimitsAgentStore{}
 				a := &App{Store: emailLimitsStore{agent: agents}}
-				var got *model.Agent
 				var err model.AppError
 				if patch {
-					got, err = a.PatchAgent(context.Background(), 1, 2, &model.AgentPatch{
+					_, err = a.PatchAgent(context.Background(), 1, 2, &model.AgentPatch{
 						EmailCount: tc.base, ExtraEmailCount: tc.extra,
 					})
 				} else {
-					got, err = a.UpdateAgent(context.Background(), &model.Agent{
-						ChatCount: 1, TaskCount: 1,
-					}, limits)
+					_, err = a.UpdateAgent(context.Background(), &model.Agent{
+						ChatCount: 1, TaskCount: 1, EmailCount: tc.base, ExtraEmailCount: tc.extra,
+					})
 				}
-				if err != nil || got == nil || !agents.updated {
+				if err != nil || agents.updated == nil {
 					t.Fatalf("update failed: %v", err)
 				}
-				if got.EmailCount != tc.wantBase || got.ExtraEmailCount != tc.wantExtra {
-					t.Fatalf("Email limits = %d/%d, want %d/%d", got.EmailCount, got.ExtraEmailCount, tc.wantBase, tc.wantExtra)
+				if got := agents.updated; *got.EmailCount != tc.wantBase || *got.ExtraEmailCount != tc.wantExtra {
+					t.Fatalf("Email limits = %d/%d, want %d/%d", *got.EmailCount, *got.ExtraEmailCount, tc.wantBase, tc.wantExtra)
 				}
 			})
 		}

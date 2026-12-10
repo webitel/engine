@@ -63,8 +63,8 @@ func TestCreateAgentEmailDefaults(t *testing.T) {
 			if err := protojson.Unmarshal([]byte(tc.input), &in); err != nil {
 				t.Fatal(err)
 			}
-			if base := createAgentEmailCount(in.EmailCount); base != tc.base || in.GetExtraEmailCount() != tc.extra {
-				t.Fatalf("Email limits = %d/%d, want %d/%d", base, in.GetExtraEmailCount(), tc.base, tc.extra)
+			if base := createAgentEmailCount(in.EmailCount); *base != tc.base || in.GetExtraEmailCount() != tc.extra {
+				t.Fatalf("Email limits = %d/%d, want %d/%d", *base, in.GetExtraEmailCount(), tc.base, tc.extra)
 			}
 		})
 	}
@@ -72,7 +72,7 @@ func TestCreateAgentEmailDefaults(t *testing.T) {
 
 func TestTransformAgentEmailLimits(t *testing.T) {
 	for _, count := range []uint32{0, 3} {
-		res := transformAgent(&model.Agent{EmailCount: 2, ExtraEmailCount: count})
+		res := transformAgent(&model.Agent{EmailCount: model.NewUint32(2), ExtraEmailCount: model.NewUint32(count)})
 		data, err := protojson.Marshal(res)
 		if err != nil {
 			t.Fatal(err)
