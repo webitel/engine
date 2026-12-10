@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/lib/pq"
@@ -24,34 +23,6 @@ type SqlCallStore struct {
 func NewSqlCallStore(sqlStore SqlStore) store.CallStore {
 	us := &SqlCallStore{sqlStore}
 	return us
-}
-
-// rewriteCallSort translates user-facing sort fields that map to JSON columns
-// (`from`, `to`) in the cc_call_active_list view into raw SQL expressions that
-// extract the `name`/`number` keys from the JSON. PostgreSQL's `json` type has
-// no ordering operator, so a plain ORDER BY "from" raises
-// `could not identify an ordering operator for type json`.
-// Other fields pass through unchanged.
-func rewriteCallSort(sort string) string {
-	s := strings.TrimSpace(sort)
-	if s == "" {
-		return s
-	}
-	dir, field := orderBy(s)
-	if dir == "" {
-		field = s
-	}
-	nulls := "NULLS LAST"
-	if strings.EqualFold(dir, "desc") {
-		nulls = "NULLS FIRST"
-	}
-	switch field {
-	case "from":
-		return fmt.Sprintf(`coalesce(nullif(("from"::text)::json->>'number', ''), ("from"::text)::json->>'name') %s %s`, dir, nulls)
-	case "to":
-		return fmt.Sprintf(`coalesce(nullif(("to"::text)::json->>'number', ''), ("to"::text)::json->>'name') %s %s`, dir, nulls)
-	}
-	return sort
 }
 
 func (s SqlCallStore) GetActive(ctx context.Context, domainId int64, search *model.SearchCall) ([]*model.Call, model.AppError) {
@@ -83,8 +54,6 @@ func (s SqlCallStore) GetActive(ctx context.Context, domainId int64, search *mod
 		"State":         pq.Array(search.State),
 	}
 
-	search.ListRequest.Sort = rewriteCallSort(search.ListRequest.Sort)
-
 	err := s.ListQueryMaster(ctx, &out, search.ListRequest,
 		`domain_id = :Domain and direction notnull
 	and (:Q::text isnull or destination ~ :Q  or  from_number ~ :Q or  to_number ~ :Q)
@@ -108,7 +77,7 @@ func (s SqlCallStore) GetActive(ctx context.Context, domainId int64, search *mod
 `,
 		model.Call{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_call.get_active.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_call.get_active.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return out, nil
@@ -144,8 +113,6 @@ func (s SqlCallStore) GetActiveByGroups(ctx context.Context, domainId, userSuper
 		"Access":           auth_manager.PERMISSION_ACCESS_READ.Value(),
 		"UserSupervisorId": userSupervisorId,
 	}
-
-	search.ListRequest.Sort = rewriteCallSort(search.ListRequest.Sort)
 
 	err := s.ListQueryMaster(ctx, &out, search.ListRequest,
 		`domain_id = :Domain and direction notnull
@@ -248,7 +215,7 @@ func (s SqlCallStore) GetActiveByGroups(ctx context.Context, domainId, userSuper
 `,
 		model.Call{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_call.get_active.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_call.get_active.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return out, nil
@@ -454,19 +421,18 @@ func (s SqlCallStore) GetHistory(ctx context.Context, domainId int64, search *mo
 				case when not :Rated::bool then not exists(
 						select 1
 						from call_center.cc_audit_rate ar
-						where ar.call_id = t.id::text)
- 					else exists(
+						where ar.call_root_id = t.id or ar.call_id = t.id::text)
+					else exists(
 						select 1
 						from call_center.cc_audit_rate ar
-						where ar.call_id = t.id::text
+						where (ar.call_root_id = t.id or ar.call_id = t.id::text)
 							and (:RatedUserIds::int8[] isnull or ar.rated_user_id = any(:RatedUserIds::int8[]))
 							and (:RatedByIds::int8[] isnull or ar.created_by = any(:RatedByIds::int8[]))
-							and ( :ScoreOptionalFrom::numeric isnull or score_optional >= :ScoreOptionalFrom::numeric )
-							and ( :ScoreOptionalTo::numeric isnull or score_optional <= :ScoreOptionalTo::numeric )
-							and ( :ScoreRequiredFrom::numeric isnull or score_required >= :ScoreRequiredFrom::numeric )
-							and ( :ScoreRequiredTo::numeric isnull or score_required <= :ScoreRequiredTo::numeric )
-					)
-				 end
+							and ( :ScoreOptionalFrom::numeric isnull or ar.score_optional >= :ScoreOptionalFrom::numeric )
+							and ( :ScoreOptionalTo::numeric isnull or ar.score_optional <= :ScoreOptionalTo::numeric )
+							and ( :ScoreRequiredFrom::numeric isnull or ar.score_required >= :ScoreRequiredFrom::numeric )
+							and ( :ScoreRequiredTo::numeric isnull or ar.score_required <= :ScoreRequiredTo::numeric ))
+				end
 		)
 		and (:ExcludedQueueTypes::int[] is null or queue_type is null or queue_type <> all(:ExcludedQueueTypes::int[]))
 	`
@@ -534,7 +500,7 @@ func (s SqlCallStore) GetHistory(ctx context.Context, domainId int64, search *mo
 
 	var out []*model.HistoryCall
 	if err := s.ListQueryTimeout(ctx, &out, search.ListRequest, whereQuery, model.HistoryCall{}, filters); err != nil {
-		return nil, model.NewInternalError("store.sql_call.get_history.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_call.get_history.app_error", err.Error(), extractCodeFromErr(err))
 	}
 	return out, nil
 }
@@ -679,19 +645,18 @@ func (s SqlCallStore) GetHistoryByGroups(ctx context.Context, domainId, userSupe
 			case when not :Rated::bool then not exists(
 					select 1
 					from call_center.cc_audit_rate ar
-					where ar.call_id = t.id::text)
- 				else exists(
+					where ar.call_root_id = t.id or ar.call_id = t.id::text)
+				else exists(
 					select 1
 					from call_center.cc_audit_rate ar
-					where ar.call_id = t.id::text
+					where (ar.call_root_id = t.id or ar.call_id = t.id::text)
 						and (:RatedUserIds::int8[] isnull or ar.rated_user_id = any(:RatedUserIds::int8[]))
 						and (:RatedByIds::int8[] isnull or ar.created_by = any(:RatedByIds::int8[]))
-						and ( :ScoreOptionalFrom::numeric isnull or score_optional >= :ScoreOptionalFrom::numeric )
-						and ( :ScoreOptionalTo::numeric isnull or score_optional <= :ScoreOptionalTo::numeric )
-						and ( :ScoreRequiredFrom::numeric isnull or score_required >= :ScoreRequiredFrom::numeric )
-						and ( :ScoreRequiredTo::numeric isnull or score_required <= :ScoreRequiredTo::numeric )
-				)
-			 end
+						and ( :ScoreOptionalFrom::numeric isnull or ar.score_optional >= :ScoreOptionalFrom::numeric )
+						and ( :ScoreOptionalTo::numeric isnull or ar.score_optional <= :ScoreOptionalTo::numeric )
+						and ( :ScoreRequiredFrom::numeric isnull or ar.score_required >= :ScoreRequiredFrom::numeric )
+						and ( :ScoreRequiredTo::numeric isnull or ar.score_required <= :ScoreRequiredTo::numeric ))
+			end
 		)
 	and (
 		(t.user_id = any (call_center.cc_calls_rbac_users(:Domain::int8, :UserSupervisorId::int8) || :Groups::int[])
@@ -706,7 +671,7 @@ func (s SqlCallStore) GetHistoryByGroups(ctx context.Context, domainId, userSupe
 `,
 		model.HistoryCall{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_call.get_history.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_call.get_history.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return out, nil
@@ -745,11 +710,22 @@ limit 1`, map[string]any{
 	return res, nil
 }
 
-func (s SqlCallStore) CreateAnnotation(ctx context.Context, annotation *model.CallAnnotation) (*model.CallAnnotation, model.AppError) {
-	err := s.GetMaster().WithContext(ctx).SelectOne(&annotation, `
-		with a as (
+func (s SqlCallStore) CreateAnnotation(ctx context.Context, domainID int64, annotation *model.CallAnnotation) (*model.CallAnnotation, model.AppError) {
+	const query = `
+		with an_ins as (
 			insert into call_center.cc_calls_annotation (call_id, created_by, created_at, note, start_sec, end_sec, updated_by, updated_at, file_id)
-			values (:CallId, :CreatedBy, :CreatedAt, :Note, :StartSec, :EndSec, :UpdatedBy, :UpdatedAt, :FileId)
+			select
+				ch.id,
+				:CreatedBy,
+				:CreatedAt,
+				:Note,
+				:StartSec,
+				:EndSec,
+				:UpdatedBy,
+				:UpdatedAt,
+				:FileId
+			from call_center.cc_calls_history ch
+				where (ch.id, ch.domain_id) = (:CallID::uuid, :DomainID)
 			returning *
 		)
 		select
@@ -763,11 +739,13 @@ func (s SqlCallStore) CreateAnnotation(ctx context.Context, annotation *model.Ca
 			a.start_sec,
 			a.end_sec,
 			a.file_id
-		from a
+		from an_ins a
 			left join directory.wbt_user cc on cc.id = a.created_by
 			left join directory.wbt_user uc on uc.id = a.updated_by;
-`, map[string]any{
-		"CallId":    annotation.CallId,
+	`
+
+	args := map[string]any{
+		"CallID":    annotation.CallId,
 		"CreatedBy": annotation.CreatedBy.GetSafeId(),
 		"CreatedAt": annotation.CreatedAt,
 		"Note":      annotation.Note,
@@ -776,51 +754,29 @@ func (s SqlCallStore) CreateAnnotation(ctx context.Context, annotation *model.Ca
 		"UpdatedBy": annotation.UpdatedBy.GetSafeId(),
 		"UpdatedAt": annotation.UpdatedAt,
 		"FileId":    annotation.FileId,
-	})
-	if err != nil {
+		"DomainID":  domainID,
+	}
+
+	result := model.CallAnnotation{}
+	if err := s.GetMaster().WithContext(ctx).SelectOne(&result, query, args); err != nil {
 		return nil, model.NewCustomCodeError("store.sql_call.annotation.create.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
-	return annotation, nil
-}
-
-func (s SqlCallStore) GetAnnotation(ctx context.Context, id int64) (*model.CallAnnotation, model.AppError) {
-	var annotation *model.CallAnnotation
-	err := s.GetReplica().WithContext(ctx).SelectOne(&annotation, `
-select
-    a.id,
-    a.call_id,
-    a.created_at,
-    call_center.cc_get_lookup(cc.id, coalesce(cc.name, cc.username)) created_by,
-    a.updated_at,
-    call_center.cc_get_lookup(uc.id, coalesce(uc.name, uc.username)) updated_by,
-    a.note,
-    a.start_sec,
-    a.end_sec,
-    a.file_id
-from call_center.cc_calls_annotation a
-    left join directory.wbt_user cc on cc.id = a.created_by
-    left join directory.wbt_user uc on uc.id = a.updated_by
-where a.id = :Id`, map[string]any{
-		"Id": id,
-	})
-	if err != nil {
-		return nil, model.NewCustomCodeError("store.sql_call.annotation.get.app_error", err.Error(), extractCodeFromErr(err))
-	}
-
-	return annotation, nil
+	return &result, nil
 }
 
 func (s SqlCallStore) UpdateAnnotation(ctx context.Context, domainId int64, annotation *model.CallAnnotation) (*model.CallAnnotation, model.AppError) {
 	err := s.GetMaster().WithContext(ctx).SelectOne(&annotation, `
 		with a as (
-			update call_center.cc_calls_annotation
+			update call_center.cc_calls_annotation ca
 				set updated_at = :UpdatedAt,
 					updated_by = :UpdatedBy,
 					note = :Note,
 					start_sec = :StartSec,
 					end_sec = :EndSec
-			where id = :Id
+			where ca.id = :Id
+				and ca.call_id = :CallID
+				and exists (select 1 from call_center.cc_calls_history ch where (ch.id, ch.domain_id) = (:CallID::uuid, :DomainID))
 			returning *
 		)
 		select
@@ -844,7 +800,10 @@ func (s SqlCallStore) UpdateAnnotation(ctx context.Context, domainId int64, anno
 		"Note":      annotation.Note,
 		"StartSec":  annotation.StartSec,
 		"EndSec":    annotation.EndSec,
+		"DomainID":  domainId,
+		"CallID":    annotation.CallId,
 	})
+
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_call.annotation.update.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -852,15 +811,47 @@ func (s SqlCallStore) UpdateAnnotation(ctx context.Context, domainId int64, anno
 	return annotation, nil
 }
 
-func (s SqlCallStore) DeleteAnnotation(ctx context.Context, id int64) model.AppError {
-	_, err := s.GetMaster().WithContext(ctx).Exec(`delete from call_center.cc_calls_annotation where id = :Id`, map[string]any{
-		"Id": id,
-	})
-	if err != nil {
-		return model.NewCustomCodeError("store.sql_call.annotation.delete.app_error", err.Error(), extractCodeFromErr(err))
+func (s SqlCallStore) DeleteAnnotation(ctx context.Context, id, domainID int64, callID string) (*model.CallAnnotation, model.AppError) {
+	const query = `
+		with an_del as (
+			delete from call_center.cc_calls_annotation ca
+			where ca.id = :ID
+				and ca.call_id = :CallID
+				and exists (
+					select 1
+					from call_center.cc_calls_history ch
+					where (ch.id, ch.domain_id) = (:CallID::uuid, :DomainID)
+				)
+			returning *
+		)
+		select
+			a.id,
+			a.call_id,
+			a.created_at,
+			call_center.cc_get_lookup(cc.id, coalesce(cc.name, cc.username)) created_by,
+			a.updated_at,
+			call_center.cc_get_lookup(uc.id, coalesce(uc.name, uc.username)) updated_by,
+			a.note,
+			a.start_sec,
+			a.end_sec,
+			a.file_id
+		from an_del a
+		left join directory.wbt_user cc on cc.id = a.created_by
+		left join directory.wbt_user uc on uc.id = a.updated_by;
+	`
+
+	args := map[string]any{
+		"ID":       id,
+		"DomainID": domainID,
+		"CallID":   callID,
 	}
 
-	return nil
+	annotation := model.CallAnnotation{}
+	if err := s.GetMaster().WithContext(ctx).SelectOne(&annotation, query, args); err != nil {
+		return nil, model.NewCustomCodeError("store.sql_call.annotation.delete.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return &annotation, nil
 }
 
 func AggregateField(group *model.AggregateGroup) string {
@@ -1368,30 +1359,6 @@ where c.domain_id = :DomainId and c.id = :Id::uuid and c.state in ('active', 'br
 	return res, nil
 }
 
-func (s SqlCallStore) GetOwnerUserCall(ctx context.Context, id string) (*int64, time.Time, model.AppError) {
-	var userId *int64
-	var createdAt time.Time
-
-	row := s.GetReplica().WithContext(ctx).QueryRow(`select coalesce(c.user_id, p.user_id) as rate_user,
-       case when c.user_id notnull or q.type = 2  then c.created_at else p.created_at end as created_at
-from call_center.cc_calls_history c
-    left join call_center.cc_queue q on q.id = c.queue_id
-    left join call_center.cc_calls_history p on p.id = c.bridged_id
-where c.id = $1::uuid`, id)
-
-	err := row.Err()
-	if err != nil {
-		return userId, createdAt, model.NewCustomCodeError("store.sql_call.get.owner.app_error", err.Error(), extractCodeFromErr(err))
-	}
-
-	err = row.Scan(&userId, &createdAt)
-	if err != nil {
-		return userId, createdAt, model.NewCustomCodeError("store.sql_call.get.owner.app_error", err.Error(), extractCodeFromErr(err))
-	}
-
-	return userId, createdAt, nil
-}
-
 func (s SqlCallStore) UpdateHistoryCall(ctx context.Context, domainId int64, id string, upd *model.HistoryCallPatch) model.AppError {
 	res, err := s.GetMaster().WithContext(ctx).Exec(`update call_center.cc_calls_history c
 set payload = coalesce(payload, '{}') || :Vars::jsonb,
@@ -1539,14 +1506,28 @@ where domain_id = :DomainId and id = :Id::uuid and user_id = :UserId`, map[strin
 
 func (s SqlCallStore) FromNumberWithUserIds(ctx context.Context, domainId, userId int64, id string) (model.RedialFrom, model.AppError) {
 	var f model.RedialFrom
-	err := s.GetReplica().WithContext(ctx).SelectOne(&f, `select c.from_number as number, c2.user_ids
-from call_center.cc_calls_history c
-    left join call_center.cc_calls_history c2 on c2.id = c.parent_id
-where c.domain_id = :DomainId and c.id = :Id::uuid and c.user_id = :UserId`, map[string]any{
-		"DomainId": domainId,
-		"Id":       id,
-		"UserId":   userId,
-	})
+	err := s.GetReplica().WithContext(ctx).SelectOne(
+		&f,
+		`
+		select
+			case
+				when c.direction = 'outbound' then coalesce(nullif(c.destination, ''), c.to_number)
+				else c.from_number
+			end as number,
+			coalesce(c2.user_ids::int8[], '{}') as user_ids,
+			coalesce(c.params->>'hide_number', c2.params->>'hide_number', 'false') = 'true' as hide_number
+			from call_center.cc_calls_history c
+			left join call_center.cc_calls_history c2 on c2.id = c.parent_id and c2.domain_id = c.domain_id
+			where c.domain_id = :DomainId
+				and c.id = :Id::uuid
+				and c.user_id = :UserId`,
+		map[string]any{
+			"DomainId": domainId,
+			"Id":       id,
+			"UserId":   userId,
+		},
+	)
+
 	if err != nil {
 		return f, model.NewCustomCodeError("store.sql_call.from_number_users.app_error", err.Error(), extractCodeFromErr(err))
 	}

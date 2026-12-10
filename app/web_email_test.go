@@ -150,9 +150,9 @@ func (f *fakeAuth) set(change func()) {
 	change()
 }
 
-type fakeStore struct{ store.Store }
+type webEmailStore struct{ store.Store }
 
-func (fakeStore) SocketSession() store.SocketSessionStore { return fakeSockets{} }
+func (webEmailStore) SocketSession() store.SocketSessionStore { return fakeSockets{} }
 
 type fakeSockets struct{ store.SocketSessionStore }
 
@@ -186,7 +186,7 @@ func newEmailEnv(t *testing.T) *emailEnv {
 		"other": emailSession("other", 43, true)}}
 	a := &App{config: &model.Config{EmailSettings: model.EmailSettings{EmailWorkspace: true}, AuthCacheExpire: 30}, ctx: context.Background(),
 		Log: wlog.NewLogger(&wlog.LoggerConfiguration{}), tracer: NewTrace(), MessageQueue: &fakeMQ{q: q},
-		sessionManager: auth, Store: fakeStore{}}
+		sessionManager: auth, Store: webEmailStore{}}
 	a.Hubs = NewHubs(a)
 	env := &emailEnv{app: a, q: q, auth: auth}
 	env.hub, _ = a.GetHubById(1)

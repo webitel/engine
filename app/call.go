@@ -155,41 +155,40 @@ func (app *App) RedialCall(ctx context.Context, domainId, userId int64, callId s
 	req := &model.OutboundCallRequest{
 		CreatedAt:   model.GetMillis(),
 		CreatedById: userId,
-		From: &model.EndpointRequest{
-			UserId: &userId,
-		},
-		To:          nil,
+		From:        &model.EndpointRequest{UserId: &userId},
 		Destination: from.Number,
 		Params: model.CallParameters{
 			DisableStun: false,
-			HideNumber:  false,
-			Variables: map[string]string{
-				"wbt_redial": callId,
-			},
+			HideNumber:  from.HideNumber,
+			Variables:   map[string]string{"wbt_redial": callId},
 		},
 	}
 
-	var dest string
-	dest, err = app.CreateOutboundCall(ctx, domainId, req, nil)
+	dest, err := app.CreateOutboundCall(ctx, domainId, req, nil)
 	if err != nil {
 		return "", err
 	}
 
-	err = app.Store.Call().SetHideMissedAllParent(ctx, domainId, userId, callId)
-	if err != nil {
+	if err = app.Store.Call().SetHideMissedAllParent(ctx, domainId, userId, callId); err != nil {
 		return "", err
 	}
 
-	if len(from.UserIds) != 0 {
-		err = app.MessageQueue.SendNotification(domainId, &model.Notification{
-			DomainId:  domainId,
-			Action:    refreshMissedNotification,
-			CreatedAt: model.GetMillis(),
-			ForUsers:  from.UniqueUsers(),
-			Body: map[string]any{
-				"id": callId,
-			},
-		})
+	if len(from.UserIds) == 0 {
+		return dest, nil
+	}
+
+	err = app.MessageQueue.SendNotification(domainId, &model.Notification{
+		DomainId:  domainId,
+		Action:    refreshMissedNotification,
+		CreatedAt: model.GetMillis(),
+		ForUsers:  from.UniqueUsers(),
+		Body: map[string]any{
+			"id": callId,
+		},
+	})
+
+	if err != nil {
+		app.Log.Error("sending refresh missed notification", wlog.Err(err), wlog.String("call_id", callId))
 	}
 
 	return dest, nil
@@ -818,61 +817,19 @@ func (app *App) GetLastCallFile(ctx context.Context, domainId int64, callId stri
 }
 
 func (app *App) CreateCallAnnotation(ctx context.Context, domainId int64, annotation *model.CallAnnotation) (*model.CallAnnotation, model.AppError) {
-	_, err := app.Store.Call().GetHistory(ctx, domainId, &model.SearchHistoryCall{
-		Ids: []string{annotation.CallId},
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return app.Store.Call().CreateAnnotation(ctx, annotation)
+	return app.Store.Call().CreateAnnotation(ctx, domainId, annotation)
 }
 
 func (app *App) UpdateCallAnnotation(ctx context.Context, domainId int64, annotation *model.CallAnnotation) (*model.CallAnnotation, model.AppError) {
-	_, err := app.Store.Call().GetHistory(ctx, domainId, &model.SearchHistoryCall{
-		Ids: []string{annotation.CallId},
-	})
-	if err != nil {
-		return nil, err
-	}
-	var oldAnnotation *model.CallAnnotation
-	oldAnnotation, err = app.Store.Call().GetAnnotation(ctx, annotation.Id)
-	if err != nil {
+	if err := annotation.IsValid(); err != nil {
 		return nil, err
 	}
 
-	oldAnnotation.UpdatedAt = annotation.UpdatedAt
-	oldAnnotation.UpdatedBy = annotation.UpdatedBy
-	oldAnnotation.Note = annotation.Note
-	oldAnnotation.StartSec = annotation.StartSec
-	oldAnnotation.EndSec = annotation.EndSec
-
-	if err = oldAnnotation.IsValid(); err != nil {
-		return nil, err
-	}
-
-	return app.Store.Call().UpdateAnnotation(ctx, domainId, oldAnnotation)
+	return app.Store.Call().UpdateAnnotation(ctx, domainId, annotation)
 }
 
 func (app *App) DeleteCallAnnotation(ctx context.Context, domainId, id int64, callId string) (*model.CallAnnotation, model.AppError) {
-	_, err := app.Store.Call().GetHistory(ctx, domainId, &model.SearchHistoryCall{
-		Ids: []string{callId},
-	})
-	if err != nil {
-		return nil, err
-	}
-	var annotation *model.CallAnnotation
-	annotation, err = app.Store.Call().GetAnnotation(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
-	err = app.Store.Call().DeleteAnnotation(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
-	return annotation, nil
+	return app.Store.Call().DeleteAnnotation(ctx, id, domainId, callId)
 }
 
 func (app *App) UpdateHistoryCall(ctx context.Context, domainId int64, id string, p *model.HistoryCallPatch) (*model.HistoryCall, model.AppError) {

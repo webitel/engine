@@ -48,12 +48,13 @@ type API struct {
 	presetQuery    *presetQuery
 	systemSettings *systemSettings
 	webHook        *webHook
-	schemaVersion  *schemaVersion
 	schemaVariable *schemaVariable
 	push           *push
 	feedback       *feedback
 	skillPreset    *onlineSkills
 	agentChatTag   *agentChatTag
+
+	userNotification *userNotification
 }
 
 func Init(a *app.App, server *grpc.Server) {
@@ -97,13 +98,13 @@ func Init(a *app.App, server *grpc.Server) {
 	api.auditForm = NewAuditFormApi(api)
 	api.presetQuery = NewPresetQueryApi(api)
 	api.systemSettings = NewSystemSettingsApi(api)
-	api.schemaVersion = NewSchemeVersionApi(api)
 	api.schemaVariable = NewSchemeVariableApi(api)
 	api.webHook = NewWebHookApi(api)
 	api.push = NewPushApi(api, a.Config().MinimumNumberMaskLen, a.Config().PrefixNumberMaskLen, a.Config().SuffixNumberMaskLen)
 	api.feedback = NewFeedbackApi(api)
 	api.skillPreset = NewOnlineSkillsApi(api)
 	api.agentChatTag = NewAgentChatTagApi(api)
+	api.userNotification = NewUserNotificationApi(api)
 
 	engine.RegisterCalendarServiceServer(server, api.calendar)
 	engine.RegisterSkillServiceServer(server, api.skill)
@@ -143,10 +144,10 @@ func Init(a *app.App, server *grpc.Server) {
 	engine.RegisterPresetQueryServiceServer(server, api.presetQuery)
 	engine.RegisterSystemSettingServiceServer(server, api.systemSettings)
 	engine.RegisterWebHookServiceServer(server, api.webHook)
-	engine.RegisterSchemaVersionServiceServer(server, api.schemaVersion)
 	engine.RegisterSchemaVariablesServiceServer(server, api.schemaVariable)
 	engine.RegisterPushServiceServer(server, api.push)
 	engine.RegisterFeedbackServiceServer(server, api.feedback)
 	engine.RegisterOnlineSkillsServiceServer(server, api.skillPreset)
 	engine.RegisterAgentChatTagServiceServer(server, api.agentChatTag)
+	engine.RegisterUserNotificationServiceServer(server, api.userNotification)
 }
