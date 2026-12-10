@@ -43,7 +43,7 @@ const quickReplyWritten = `	select s.id
 		, s.created_at
 		, call_center.cc_get_lookup(uc.id, coalesce(uc.name, uc.username)) as created_by
 		, s.updated_at
-		, call_center.cc_get_lookup(uc.id, coalesce(uc.name, uc.username)) as updated_by
+		, call_center.cc_get_lookup(uu.id, coalesce(uu.name, uu.username)) as updated_by
 		, s.name
 		, s.text
 		, s.channel
