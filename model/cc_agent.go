@@ -264,7 +264,6 @@ func (a Agent) AllowFields() []string {
 	return []string{"id", "status", "name", "channel", "description", "status_duration", "last_status_change", "status_type",
 		"progressive_count", "user", "greeting_media", "allow_channels", "chat_count", "extra_chat_count", "supervisor", "team", "region",
 		"auditor", "is_supervisor", "skills", "extension", "task_count", "screen_control", "allow_set_screen_control", "user_presence_status", "user_deactivated",
-		"email_count", "extra_email_count",
 		"email_count", "extra_email_count", "email_postponed_count"}
 }
 
@@ -272,7 +271,6 @@ func (a Agent) DefaultFields() []string {
 	return []string{"id", "status", "name", "channel", "description", "status_duration", "last_status_change",
 		"progressive_count", "user", "greeting_media", "allow_channels", "chat_count", "extra_chat_count", "supervisor", "team", "region",
 		"auditor", "is_supervisor", "extension", "status_type", "user_deactivated",
-		"email_count", "extra_email_count",
 		"email_count", "extra_email_count", "email_postponed_count"}
 }
 
