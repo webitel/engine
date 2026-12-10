@@ -66,7 +66,7 @@ func (api *agent) CreateAgent(ctx context.Context, in *engine.CreateAgentRequest
 		ChatCount:           in.ChatCount,
 		ExtraChatCount:      in.ExtraChatCount,
 		EmailCount:          createAgentEmailCount(in.EmailCount),
-		ExtraEmailCount:     in.GetExtraEmailCount(),
+		ExtraEmailCount:     model.NewUint32(in.GetExtraEmailCount()),
 		EmailPostponedCount: in.EmailPostponedCount,
 		Supervisor:          GetLookups(in.Supervisor),
 		Team:                GetLookup(in.Team),
@@ -235,20 +235,23 @@ func (api *agent) UpdateAgent(ctx context.Context, in *engine.UpdateAgentRequest
 		User: model.Lookup{
 			Id: int(in.GetUser().GetId()),
 		},
-		Description:      in.Description,
-		ProgressiveCount: progressiveCallCount,
-		GreetingMedia:    GetLookup(in.GreetingMedia),
-		AllowChannels:    in.AllowChannels,
-		ChatCount:        in.ChatCount,
-		ExtraChatCount:   in.ExtraChatCount,
-		Supervisor:       GetLookups(in.Supervisor),
-		Team:             GetLookup(in.Team),
-		Region:           GetLookup(in.Region),
-		Auditor:          GetLookups(in.Auditor),
-		IsSupervisor:     in.GetIsSupervisor(),
-		TaskCount:        in.TaskCount,
-		ScreenControl:    in.ScreenControl,
-	}, model.AgentEmailLimits{Base: in.EmailCount, Extra: in.ExtraEmailCount, Postponed: in.EmailPostponedCount})
+		Description:         in.Description,
+		ProgressiveCount:    progressiveCallCount,
+		GreetingMedia:       GetLookup(in.GreetingMedia),
+		AllowChannels:       in.AllowChannels,
+		ChatCount:           in.ChatCount,
+		ExtraChatCount:      in.ExtraChatCount,
+		Supervisor:          GetLookups(in.Supervisor),
+		Team:                GetLookup(in.Team),
+		Region:              GetLookup(in.Region),
+		Auditor:             GetLookups(in.Auditor),
+		IsSupervisor:        in.GetIsSupervisor(),
+		TaskCount:           in.TaskCount,
+		ScreenControl:       in.ScreenControl,
+		EmailCount:          in.EmailCount,
+		ExtraEmailCount:     in.ExtraEmailCount,
+		EmailPostponedCount: in.EmailPostponedCount,
+	})
 
 	if err != nil {
 		return nil, err
@@ -1053,11 +1056,11 @@ func toEngineAgentStatusStatistics(src *model.AgentStatusStatistics) *engine.Age
 	return item
 }
 
-func createAgentEmailCount(count *uint32) uint32 {
+func createAgentEmailCount(count *uint32) *uint32 {
 	if count == nil {
-		return model.AgentDefaultEmailCount
+		return model.NewUint32(model.AgentDefaultEmailCount)
 	}
-	return *count
+	return count
 }
 
 func transformAgent(src *model.Agent) *engine.Agent {
@@ -1076,8 +1079,8 @@ func transformAgent(src *model.Agent) *engine.Agent {
 		AllowChannels:         src.AllowChannels,
 		ChatCount:             src.ChatCount,
 		ExtraChatCount:        &src.ExtraChatCount,
-		EmailCount:            &src.EmailCount,
-		ExtraEmailCount:       &src.ExtraEmailCount,
+		EmailCount:            src.EmailCount,
+		ExtraEmailCount:       src.ExtraEmailCount,
 		EmailPostponedCount:   src.EmailPostponedCount,
 		Supervisor:            GetProtoLookups(src.Supervisor),
 		Team:                  GetProtoLookup(src.Team),
