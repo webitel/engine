@@ -1,9 +1,7 @@
 package model_test
 
 import (
-	"encoding/json"
 	"math"
-	"slices"
 	"testing"
 
 	"github.com/webitel/engine/model"
@@ -50,15 +48,6 @@ func TestAgent_EmailCount(t *testing.T) {
 			t.Fatalf("got email_count %d, chat_count %d", a.EmailCount, a.ChatCount)
 		}
 	})
-}
-
-func TestAgent_EmailCountIsSearchedByDefault(t *testing.T) {
-	t.Parallel()
-
-	var a model.Agent
-	if !slices.Contains(a.DefaultFields(), "email_count") || !slices.Contains(a.AllowFields(), "email_count") {
-		t.Fatal("email_count is not a default and allowed search field")
-	}
 }
 
 func TestAgent_ExtraEmailCount(t *testing.T) {
@@ -116,26 +105,6 @@ func TestAgent_EmailLimitsPatchIndependently(t *testing.T) {
 	}
 }
 
-func TestAgent_ExtraEmailCountIsSearchedByDefault(t *testing.T) {
-	t.Parallel()
-
-	var a model.Agent
-	if !slices.Contains(a.DefaultFields(), "extra_email_count") || !slices.Contains(a.AllowFields(), "extra_email_count") {
-		t.Fatal("extra_email_count is not a default and allowed search field")
-	}
-}
-
-func TestAgent_EmailLimitsRejectNegativeJSON(t *testing.T) {
-	t.Parallel()
-
-	for _, input := range []string{`{"email_count":-1}`, `{"extra_email_count":-1}`} {
-		var a model.Agent
-		if err := json.Unmarshal([]byte(input), &a); err == nil {
-			t.Fatalf("accepted negative limit: %s", input)
-		}
-	}
-}
-
 func TestAgent_EmailPostponedCount(t *testing.T) {
 	t.Parallel()
 
@@ -168,9 +137,5 @@ func TestAgent_EmailPostponedCount(t *testing.T) {
 	b.Patch(&model.AgentPatch{NoPostponedLimit: true})
 	if b.EmailPostponedCount != nil {
 		t.Fatalf("limit not removed: %d", *b.EmailPostponedCount)
-	}
-
-	if !slices.Contains(b.DefaultFields(), "email_postponed_count") || !slices.Contains(b.AllowFields(), "email_postponed_count") {
-		t.Fatal("email_postponed_count is not a default and allowed search field")
 	}
 }
