@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"net"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -409,10 +410,14 @@ func (webCon *WebConn) IsAuthenticated() bool {
 			err = model.SocketPermissionError
 		}
 		if err != nil {
-			webCon.Log().Error("invalid session", wlog.Err(err))
-			webCon.SetSessionToken("")
-			webCon.SetSession(nil)
-			webCon.SetSessionExpiresAt(0)
+			if err.GetStatusCode() == http.StatusInternalServerError {
+				// auth did not answer: keep the token, the next message checks it again
+				webCon.Log().Error("session check failed", wlog.Err(err))
+			} else {
+				webCon.Log().Error("invalid session", wlog.Err(err))
+				webCon.SetSessionToken("")
+				webCon.SetSessionExpiresAt(0)
+			}
 			webCon.SendError(err)
 			return false
 		}
