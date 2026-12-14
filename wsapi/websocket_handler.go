@@ -3,12 +3,15 @@ package wsapi
 import (
 	"context"
 	"fmt"
-	"go.opentelemetry.io/otel/attribute"
+	"runtime/debug"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/webitel/wlog"
 
 	"github.com/webitel/engine/app"
 	"github.com/webitel/engine/model"
-	"github.com/webitel/wlog"
 )
 
 func (api *API) ApiWebSocketHandler(wh func(context.Context, *app.WebConn, *model.WebSocketRequest) (map[string]interface{}, model.AppError)) webSocketHandler {
@@ -25,6 +28,15 @@ type webSocketHandler struct {
 }
 
 func (wh webSocketHandler) ServeWebSocket(conn *app.WebConn, r *model.WebSocketRequest) {
+	defer func() {
+		if p := recover(); p != nil {
+			conn.Log().With(
+				wlog.String("method", r.Action),
+				wlog.String("stack", string(debug.Stack())),
+			).Error(fmt.Sprintf("websocket handler panic: %v", p))
+		}
+	}()
+
 	start := time.Now()
 	session, sessionErr := wh.app.GetSessionWitchContext(conn.Ctx, conn.GetSessionToken())
 	if sessionErr != nil {
