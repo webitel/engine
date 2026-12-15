@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 )
 
 const (
@@ -52,6 +54,7 @@ type Agent struct {
 
 	UserPresenceStatus StringArray `json:"user_presence_status" db:"user_presence_status"`
 	StatusType         string      `json:"status_type" db:"status_type"`
+	UserDeactivated    bool        `json:"user_deactivated" db:"user_deactivated"`
 }
 
 type AgentPatch struct {
@@ -100,9 +103,10 @@ type AgentStatusStatistics struct {
 	ChatCount   int32     `json:"chat_count" db:"chat_count"`
 	ChatTime    int64     `json:"chat_time" db:"chat_time"`
 
-	Occupancy     float32 `json:"occupancy" db:"occupancy"`
-	DescTrack     bool    `json:"desc_track" db:"desc_track"`
-	ScreenControl bool    `json:"screen_control" db:"screen_control"`
+	Occupancy       float32 `json:"occupancy" db:"occupancy"`
+	DescTrack       bool    `json:"desc_track" db:"desc_track"`
+	ScreenControl   bool    `json:"screen_control" db:"screen_control"`
+	UserDeactivated bool    `json:"user_deactivated" db:"user_deactivated"`
 }
 
 type SupervisorAgentItem struct {
@@ -131,6 +135,7 @@ type SupervisorAgentItem struct {
 	ScoreCount       int64   `json:"score_count" db:"score_count"`
 	DescTrack        bool    `json:"desc_track" db:"desc_track"`
 	ScreenControl    bool    `json:"screen_control" db:"screen_control"`
+	UserDeactivated  bool    `json:"user_deactivated" db:"user_deactivated"`
 }
 
 type SearchAgentStatusStatistic struct {
@@ -146,7 +151,8 @@ type SearchAgentStatusStatistic struct {
 	SupervisorIds []uint32
 	AuditorIds    []int64
 
-	HasCall bool
+	HasCall         bool
+	UserDeactivated *bool
 }
 
 type AgentPauseCause struct {
@@ -223,16 +229,24 @@ func (a Agent) DefaultOrder() string {
 	return "id"
 }
 
+func (a Agent) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"position": func(d order.Direction) order.Clauses {
+			return order.Clauses{{Expr: "position", Dir: d}}
+		},
+	}
+}
+
 func (a Agent) AllowFields() []string {
 	return []string{"id", "status", "name", "channel", "description", "status_duration", "last_status_change", "status_type",
 		"progressive_count", "user", "greeting_media", "allow_channels", "chat_count", "extra_chat_count", "supervisor", "team", "region",
-		"auditor", "is_supervisor", "skills", "extension", "task_count", "screen_control", "allow_set_screen_control", "user_presence_status"}
+		"auditor", "is_supervisor", "skills", "extension", "task_count", "screen_control", "allow_set_screen_control", "user_presence_status", "user_deactivated"}
 }
 
 func (a Agent) DefaultFields() []string {
 	return []string{"id", "status", "name", "channel", "description", "status_duration", "last_status_change",
 		"progressive_count", "user", "greeting_media", "allow_channels", "chat_count", "extra_chat_count", "supervisor", "team", "region",
-		"auditor", "is_supervisor", "extension", "status_type"}
+		"auditor", "is_supervisor", "extension", "status_type", "user_deactivated"}
 }
 
 func (a Agent) EntityName() string {
@@ -293,21 +307,22 @@ func (a AgentSession) ToMap() map[string]any {
 
 type SearchAgent struct {
 	ListRequest
-	Ids           []string
-	AllowChannels []string
-	SupervisorIds []uint32
-	TeamIds       []uint32
-	RegionIds     []uint32
-	AuditorIds    []uint32
-	SkillIds      []uint32
-	QueueIds      []uint32
-	IsSupervisor  *bool
-	NotSupervisor *bool `json:"not_supervisor"`
-	Extensions    []string
-	UserIds       []int64
-	NotTeamIds    []uint32
-	NotSkillIds   []uint32
-	NotUserIds    []int64
+	Ids             []string
+	AllowChannels   []string
+	SupervisorIds   []uint32
+	TeamIds         []uint32
+	RegionIds       []uint32
+	AuditorIds      []uint32
+	SkillIds        []uint32
+	QueueIds        []uint32
+	IsSupervisor    *bool
+	NotSupervisor   *bool `json:"not_supervisor"`
+	Extensions      []string
+	UserIds         []int64
+	NotTeamIds      []uint32
+	NotSkillIds     []uint32
+	NotUserIds      []int64
+	UserDeactivated *bool
 }
 
 type AgentUser struct {
@@ -389,6 +404,15 @@ type AgentState struct {
 	State    string     `json:"state" db:"state"`
 	Payload  *string    `json:"payload" db:"payload"`
 }
+
+func (s AgentState) AllowFields() []string {
+	return []string{"id", "channel", "agent", "queue", "joined_at", "leaved_at", "duration", "state", "payload"}
+}
+func (s AgentState) DefaultFields() []string {
+	return []string{"id", "channel", "agent", "queue", "joined_at", "leaved_at", "duration", "state", "payload"}
+}
+func (s AgentState) EntityName() string   { return "cc_agent_state_history" }
+func (s AgentState) DefaultOrder() string { return "-joined_at" }
 
 type SearchAgentState struct {
 	ListRequest
@@ -478,6 +502,16 @@ func (a UserStatus) EntityName() string {
 	return "cc_user_status_view"
 }
 
+func (a UserStatus) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"position": func(d order.Direction) order.Clauses {
+			return order.Clauses{
+				{Expr: "position", Dir: d},
+			}
+		},
+	}
+}
+
 type AgentInQueueStatistic struct {
 	Queue      Lookup               `json:"queue" db:"queue"`
 	Statistics []*AgentInQueueStats `json:"statistics" db:"statistics"`
@@ -536,10 +570,6 @@ func (r *AgentLoginRequest) Validate() AppError {
 
 	if r.AgentID <= 0 {
 		return NewBadRequestError("model.cc_agent.validate.invalid_agent_login_id", "Agent login require agent id")
-	}
-
-	if r.DomainID <= 0 {
-		return NewBadRequestError("model.cc_agent.validate.invalid_agent_domain", "Agent login require domain id")
 	}
 
 	return nil

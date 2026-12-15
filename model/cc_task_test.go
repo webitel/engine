@@ -79,3 +79,56 @@ func assertField(t *testing.T, got map[string]any, key string, want any) {
 		t.Fatalf("%s = %v, want %v", key, v, want)
 	}
 }
+
+func TestCCTask_CommunicationThreadConversationID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		destination string
+		want        any
+	}{
+		{
+			name:        "new attempt",
+			destination: `{"destination":"client","thread":{"id":"t1","conversation_id":"c1","subject":"s","members":null,"last_msg":"hi"},"api_sub":"bot"}`,
+			want:        "c1",
+		},
+		{
+			name:        "attempt before conversations",
+			destination: `{"destination":"client","thread":{"id":"t1","subject":"s","members":null,"last_msg":"hi"},"api_sub":"bot"}`,
+			want:        nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var comm model.MemberCommunication
+			if err := json.Unmarshal([]byte(tc.destination), &comm); err != nil {
+				t.Fatalf("unmarshal destination: %v", err)
+			}
+
+			data, err := json.Marshal(model.CCTask{Destination: &comm})
+			if err != nil {
+				t.Fatalf("marshal task: %v", err)
+			}
+
+			var got struct {
+				Communication struct {
+					Thread map[string]any `json:"thread"`
+				} `json:"communication"`
+			}
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatalf("unmarshal task: %v", err)
+			}
+
+			if got.Communication.Thread["id"] != "t1" {
+				t.Fatalf("communication.thread.id = %v, want t1", got.Communication.Thread["id"])
+			}
+			if got.Communication.Thread["conversation_id"] != tc.want {
+				t.Fatalf("communication.thread.conversation_id = %v, want %v", got.Communication.Thread["conversation_id"], tc.want)
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package model_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/webitel/engine/model"
@@ -178,6 +179,197 @@ func TestQueue_IsValid(t *testing.T) {
 			},
 			wantErr: true,
 			errCode: "model.cc_queue.validate.calendar.required",
+		},
+		{
+			name: "inbound queue valid agent ringtone",
+			queue: &model.Queue{
+				Type: model.QueueTypeInboundCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadAgentRingtoneKey: "slow-ringtone.mp3",
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "inbound queue empty agent ringtone",
+			queue: &model.Queue{
+				Type: model.QueueTypeInboundCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadAgentRingtoneKey: "",
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "inbound queue null agent ringtone",
+			queue: &model.Queue{
+				Type: model.QueueTypeInboundCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadAgentRingtoneKey: nil,
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "agent ringtone with path rejected",
+			queue: &model.Queue{
+				Type: model.QueueTypeInboundCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadAgentRingtoneKey: "../x.mp3",
+				},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.agent_ringtone.invalid",
+		},
+		{
+			name: "agent ringtone with url characters rejected",
+			queue: &model.Queue{
+				Type: model.QueueTypeInboundCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadAgentRingtoneKey: "x.mp3?a=1",
+				},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.agent_ringtone.invalid",
+		},
+		{
+			name: "agent ringtone too long rejected",
+			queue: &model.Queue{
+				Type: model.QueueTypeInboundCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadAgentRingtoneKey: strings.Repeat("a", model.QueueAgentRingtoneMaxLength+1),
+				},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.agent_ringtone.invalid",
+		},
+		{
+			name: "agent ringtone non string rejected",
+			queue: &model.Queue{
+				Type: model.QueueTypeInboundCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadAgentRingtoneKey: 5,
+				},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.agent_ringtone.invalid",
+		},
+		{
+			name: "predictive queue with valid communication timeouts",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: []any{
+						map[string]any{"type_id": float64(1), "timeout": float64(30)},
+						map[string]any{"type_id": "5", "timeout": 60},
+					},
+					model.QueuePayloadSequentialCommunicationsKey: true,
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: false,
+		},
+		{
+			name: "communication timeouts is not a list",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: map[string]any{"type_id": 1, "timeout": 30},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.communication_timeouts.invalid",
+		},
+		{
+			name: "communication timeout must be positive",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: []any{
+						map[string]any{"type_id": 1, "timeout": 0},
+					},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.communication_timeouts.invalid",
+		},
+		{
+			name: "communication timeout without type",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: []any{
+						map[string]any{"timeout": 30},
+					},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.communication_timeouts.invalid",
+		},
+		{
+			name: "communication timeouts with duplicated type",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadCommunicationTimeoutsKey: []any{
+						map[string]any{"type_id": 1, "timeout": 30},
+						map[string]any{"type_id": 1, "timeout": 40},
+					},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.communication_timeouts.invalid",
+		},
+		{
+			name: "sequential communications must be boolean",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadSequentialCommunicationsKey: "true",
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.sequential_communications.invalid",
+		},
+		{
+			name: "predictive queue with wait agent schema",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadWaitAgentSchemaIdKey: float64(2663),
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: false,
+		},
+		{
+			name: "wait agent schema must be positive",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadWaitAgentSchemaIdKey: 0,
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.wait_agent_schema_id.invalid",
+		},
+		{
+			name: "wait agent schema must be a number",
+			queue: &model.Queue{
+				Type: model.QueueTypePredictCall,
+				Payload: model.StringInterface{
+					model.QueuePayloadWaitAgentSchemaIdKey: map[string]any{"id": 1},
+				},
+				Calendar: &model.Lookup{Id: 1},
+			},
+			wantErr: true,
+			errCode: "model.cc_queue.validate.payload.wait_agent_schema_id.invalid",
 		},
 	}
 

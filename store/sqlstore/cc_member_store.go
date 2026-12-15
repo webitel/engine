@@ -12,6 +12,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/webitel/engine/model"
 	"github.com/webitel/engine/store"
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 	"github.com/webitel/wlog"
 )
 
@@ -164,24 +165,28 @@ _error:
 	return nil, model.NewCustomCodeError("store.sql_member.bulk_save.app_error", err.Error(), extractCodeFromErr(err))
 }
 
-func getMemberSortClause(sort string) string {
-	if sort == "" {
-		return "order by created_at desc"
-	}
+var memberSort = order.New(order.Columns(map[string]string{
+	"created_at": "m.created_at",
+	"agent": `coalesce((select coalesce(agn.name, agn.username)
+		from call_center.cc_agent a
+		left join directory.wbt_user agn on agn.id = a.user_id
+		where a.id = m.agent_id), '')`,
+	"communications": `(m.communications->0->>'destination')`,
+	"id":             "m.id",
+	"queue":          "m.queue_id",
+	"priority":       "m.priority",
+	"expire_at":      "m.expire_at",
+	"name":           "m.name",
+	"timezone":       "m.timezone",
+	"bucket":         "m.bucket_id",
+	"ready_at":       "m.ready_at",
+	"stop_cause":     "m.stop_cause",
+	"last_hangup_at": "m.last_hangup_at",
+	"attempts":       "m.attempts",
+	"skill":          "m.skill_id",
+}), order.WithDefaults(order.Field{Name: "created_at", Dir: order.Desc}))
 
-	direction, field := orderBy(sort)
-
-	// we don't have agent field in cc_member table
-	if field == "agent" {
-		return fmt.Sprintf("order by coalesce((select coalesce(agn.name, agn.username) from call_center.cc_agent a left join directory.wbt_user agn on agn.id = a.user_id where a.id = m.agent_id), '') %s", direction)
-	}
-
-	if field == "communications" {
-		return fmt.Sprintf("order by (m.communications->0->>'destination') %s", direction)
-	}
-
-	return GetOrderBy("cc_member", sort)
-}
+func getMemberSortClause(sort string) (string, error) { return memberSort.SQL([]string{sort}) }
 
 // memberSearchFilters is the shared WHERE of SearchMembers and GetMaxCommunicationsCount, so both see the same rows.
 const memberSearchFilters = `m.domain_id = :Domain::int8
@@ -217,17 +222,17 @@ const memberSearchFilters = `m.domain_id = :Domain::int8
 func (s SqlMemberStore) SearchMembers(ctx context.Context, domainId int64, search *model.SearchMemberRequest) ([]*model.Member, model.AppError) {
 	var members []*model.Member
 
-	order := getMemberSortClause(model.MemberDeprecatedField(search.Sort))
-	if order == "" {
-		order = "order by created_at desc"
+	order, err := getMemberSortClause(model.MemberDeprecatedField(search.Sort))
+	if err != nil {
+		return nil, model.NewCustomCodeError("sqlstore.cc_member_store.search_members.sort", err.Error(), http.StatusBadRequest)
 	}
 
 	fields := GetFields(model.MemberDeprecatedFields(search.Fields), model.Member{})
 
-	query := `with result as materialized (select m.id, row_number() over ( ` + order + ` ) rn
+	query := `with result as materialized (select m.id, row_number() over ( order by ` + order + ` ) rn
                 from call_center.cc_member m
                 where ` + memberSearchFilters + `
-                ` + order + `
+                order by ` + order + `
                 limit :Limit offset :Offset )
    , comm as materialized(select c.id, json_build_object('id', c.id, 'name', c.name)::jsonb j
               from call_center.cc_communication c
@@ -557,15 +562,19 @@ func (s SqlMemberStore) MultiDelete(ctx context.Context, domainId int64, search 
 	var res []*model.Member
 	var err error
 
-	sort := ""
+	sort, err := sorterFor(model.Member{}).SQL([]string{search.Sort})
+	if err != nil {
+		return nil, model.NewBadRequestError("sqlstore.cc_member_store.multi_delete", err.Error())
+	}
+
+	if sort != "" {
+		sort = "order by " + sort
+	}
+
 	limit := ""
 
 	if search.PerPage > 0 {
 		limit = fmt.Sprintf("limit %d", search.PerPage)
-	}
-
-	if search.Sort != "" {
-		sort = GetOrderBy(model.Member{}.EntityName(), search.Sort)
 	}
 
 	filters := map[string]any{
@@ -716,73 +725,6 @@ where m2.id = x.id`, map[string]any{
 	}
 
 	return cnt, nil
-}
-
-func (s SqlMemberStore) AttemptsList(ctx context.Context, memberId int64) ([]*model.MemberAttempt, model.AppError) {
-	var attempts []*model.MemberAttempt
-	//FIXME
-	if _, err := s.GetMaster().WithContext(ctx).Select(&attempts, `with active as (
-    select a.id,
-           --a.member_id,
-           (extract(EPOCH from a.created_at) * 1000)::int8 as created_at,
-           'TODO' as destination,
-           a.weight,
-           a.originate_at,
-           a.answered_at,
-           a.bridged_at,
-           a.hangup_at,
-           call_center.cc_get_lookup(cor.id, cor.name) as resource,
-           leg_a_id,
-           leg_b_id,
-           node_id as node,
-           result,
-           call_center.cc_get_lookup(u.id, u.name) as agent,
-           call_center.cc_get_lookup(cb.id::int8, cb.name::varchar) as bucket,
-           logs,
-           false as active
-    from call_center.cc_member_attempt a
-        left join call_center.cc_outbound_resource cor on a.resource_id = cor.id
-        left join call_center.cc_agent ca on a.agent_id = ca.id
-        left join directory.wbt_user u on u.id = ca.user_id
-        left join call_center.cc_bucket cb on a.bucket_id = cb.id
-    where a.member_id = :MemberId
-    order by a.created_at
-), log as (
-    select a.id,
-          -- a.member_id,
-           (extract(EPOCH from a.created_at) * 1000)::int8 as created_at,
-           'TODO' as destination,
-           a.weight,
-           a.originate_at,
-           a.answered_at,
-           a.bridged_at,
-           a.hangup_at,
-           call_center.cc_get_lookup(cor.id, cor.name) as resource,
-           leg_a_id,
-           leg_b_id,
-           node_id as node,
-           result,
-           call_center.cc_get_lookup(u.id, u.name) as agent,
-           call_center.cc_get_lookup(cb.id::int8, cb.name::varchar) as bucket,
-           logs,
-           false as active
-    from call_center.cc_member_attempt_log a
-        left join call_center.cc_outbound_resource cor on a.resource_id = cor.id
-        left join call_center.cc_agent ca on a.agent_id = ca.id
-        left join directory.wbt_user u on u.id = ca.user_id
-        left join call_center.cc_bucket cb on a.bucket_id = cb.id
-    where a.member_id = :MemberId
-    order by a.created_at
-)
-select *
-from active a
-union all
-select *
-from log a`, map[string]interface{}{"MemberId": memberId}); err != nil {
-		return nil, model.NewCustomCodeError("store.sql_member.get_attempts_all.app_error", fmt.Sprintf("MemberId=%v, %s", memberId, err.Error()), extractCodeFromErr(err))
-	}
-
-	return attempts, nil
 }
 
 func (s SqlMemberStore) SearchAttemptsHistory(ctx context.Context, domainId int64, search *model.SearchAttempts) ([]*model.AttemptHistory, model.AppError) {
@@ -1059,7 +1001,7 @@ from call_center.appointment_widget(:Uri::varchar)`, map[string]interface{}{
 	return widget, nil
 }
 
-func (s SqlMemberStore) GetAppointment(ctx context.Context, memberId int64) (*model.Appointment, model.AppError) {
+func (s SqlMemberStore) GetAppointment(ctx context.Context, memberId, domainID, queueID int64) (*model.Appointment, model.AppError) {
 	var res *model.Appointment
 
 	err := s.GetReplica().WithContext(ctx).SelectOne(&res, `select
@@ -1073,8 +1015,10 @@ func (s SqlMemberStore) GetAppointment(ctx context.Context, memberId int64) (*mo
 	tz.sys_name as timezone
 from call_center.cc_member m
 	left join flow.calendar_timezones tz on tz.id = m.timezone_id
-where m.id = :Id and m.stop_at isnull and m.stop_cause isnull`, map[string]interface{}{
-		"Id": memberId,
+where m.id = :Id and m.domain_id = :DomainID and m.queue_id = :QueueID and m.stop_at isnull and m.stop_cause isnull`, map[string]interface{}{
+		"Id":       memberId,
+		"DomainID": domainID,
+		"QueueID":  queueID,
 	})
 
 	if err != nil {
@@ -1130,13 +1074,14 @@ returning call_center.cc_member.id,
 	return app, nil
 }
 
-func (s SqlMemberStore) CancelAppointment(ctx context.Context, memberId int64, reason string) model.AppError {
+func (s SqlMemberStore) CancelAppointment(ctx context.Context, memberID, domainID int64, reason string) model.AppError {
 	_, err := s.GetMaster().WithContext(ctx).Exec(`update call_center.cc_member
-set stop_at = now(),
-    stop_cause = :Result
-where id = :Id`, map[string]interface{}{
-		"Id":     memberId,
-		"Result": reason,
+		set stop_at = now(),
+    	stop_cause = :Result
+where (id, domain_id) = (:Id, :DomainID) and stop_at is null`, map[string]any{
+		"Id":       memberID,
+		"DomainID": domainID,
+		"Result":   reason,
 	})
 
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/webitel/engine/model"
 	"github.com/webitel/engine/pkg/wbt/auth_manager"
 	"github.com/webitel/engine/store"
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 )
 
 type SqlQueueStore struct {
@@ -218,7 +219,7 @@ func (s SqlQueueStore) GetAllPage(ctx context.Context, domainId int64, search *m
 			and (:Q::varchar isnull or (name ilike :Q::varchar or description ilike :Q::varchar ) ))`,
 		model.Queue{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_queue.get_all.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_queue.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return queues, nil
@@ -253,7 +254,7 @@ func (s SqlQueueStore) GetAllPageByGroups(ctx context.Context, domainId int64, g
 			and (:Q::varchar isnull or (name ilike :Q::varchar or description ilike :Q::varchar ) ))`,
 		model.Queue{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_queue.get_all.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_queue.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return queues, nil
@@ -492,58 +493,38 @@ func (s SqlQueueStore) Delete(ctx context.Context, domainId, id int64) model.App
 
 // QueueReportGeneral TODO call_center.cc_agent_channel not unique join
 // FIXME hot fix WTEL-4333
-func sortQueueReportGeneral(val string) string {
-	sort, field := orderBy(val)
-
-	switch field {
-	case "queue":
-		field = "q.name"
-	case "team":
-		field = "ct.name"
-	case "agent_status":
-		field = "coalesce(array_length(queue_ag.total, 1), 0)"
-	case "missed":
-		field = "4"
-	case "processed":
-		field = "5"
-	case "waiting":
-		field = "6"
-	case "count":
-		field = "7"
-	case "transferred":
-		field = "8"
-	case "bridged":
-		field = "9"
-	case "abandoned":
-		field = "10"
-	case "sum_bill_sec":
-		field = "11"
-	case "sl20":
-		field = "12"
-	case "sl30":
-		field = "13"
-	case "avg_wrap_sec":
-		field = "14"
-	case "avg_awt_sec":
-		field = "15"
-	case "max_awt_sec":
-		field = "16"
-	case "avg_asa_sec":
-		field = "17"
-	case "avg_aht_sec":
-		field = "18"
-	default:
-		sort = "desc"
-		field = "q.priority"
-	}
-
-	return fmt.Sprintf("%s %s", field, sort)
-}
+var queueReportGeneralSort = order.New(order.Columns(
+	map[string]string{
+		"priority":     "q.priority",
+		"queue":        "q.name",
+		"team":         "ct.name",
+		"agent_status": "coalesce(array_length(queue_ag.total, 1), 0)",
+		"missed":       "4",
+		"processed":    "5",
+		"waiting":      "6",
+		"count":        "7",
+		"transferred":  "8",
+		"bridged":      "9",
+		"abandoned":    "10",
+		"sum_bill_sec": "11",
+		"sl20":         "12",
+		"sl30":         "13",
+		"avg_wrap_sec": "14",
+		"avg_awt_sec":  "15",
+		"max_awt_sec":  "16",
+		"avg_asa_sec":  "17",
+		"avg_aht_sec":  "18",
+	},
+), order.WithDefaults(order.Field{Name: "priority", Dir: order.Desc}))
 
 func (s SqlQueueStore) QueueReportGeneral(ctx context.Context, domainId int64, supervisorId int64, groups []int, access auth_manager.PermissionAccess, search *model.SearchQueueReportGeneral) (*model.QueueReportGeneralAgg, model.AppError) {
-	var report *model.QueueReportGeneralAgg
+	sort, err := queueReportGeneralSort.SQL([]string{search.Sort})
+	if err != nil {
+		return nil, model.NewBadRequestError("sqlstore.cc_queue_store.queue_report_general.sort", err.Error())
+	}
 
-	err := s.GetMaster().WithContext(ctx).SelectOne(&report, `
+	var report *model.QueueReportGeneralAgg
+	err = s.GetMaster().WithContext(ctx).SelectOne(&report, `
 with queues  as  (
     select *
     from call_center.cc_queue q
@@ -583,13 +564,13 @@ with queues  as  (
         select distinct
                q.id queue_id,
                array_agg(distinct a.id) filter (
-                    where status = 'online'
+                    where a.status = 'online'
                     and (a.status_id is null or sp.is_system is true or spp.skill_id is not null)
                ) agent_on_ids,
-               array_agg(distinct a.id) filter ( where status = 'offline' ) agent_off_ids,
-               array_agg(distinct a.id) filter ( where status in ('pause', 'break_out') ) agent_p_ids,
+               array_agg(distinct a.id) filter ( where a.status = 'offline' ) agent_off_ids,
+               array_agg(distinct a.id) filter ( where a.status in ('pause', 'break_out') ) agent_p_ids,
                array_agg(distinct a.id) filter (
-                    where status = 'online'
+                    where a.status = 'online'
                     and (a.status_id is null or sp.is_system is true or spp.skill_id is not null)
                     and ac.state = 'waiting'
                ) free,
@@ -602,6 +583,7 @@ with queues  as  (
                array_agg(distinct a.id) total
         from queues q
             inner join call_center.cc_agent a on a.domain_id = q.domain_id
+            inner join directory.wbt_user au on au.id = a.user_id and au.deleted_at isnull
             inner join call_center.cc_agent_channel ac on ac.agent_id = a.id and ac.channel = case when q.type in (0,1,2,3,4,5) then  'call'
                                                                                 when q.type in (6) then 'chat' else 'task' end
 			inner join call_center.cc_agent_channel ac_call on ac_call.agent_id = a.id and ac_call.channel::text = 'call'
@@ -669,7 +651,7 @@ items as materialized (
         and ( :Types::int[] isnull or q.type = any(:Types) )
         and ( :TeamIds::int[] isnull or q.team_id = any(:TeamIds) )
         and (:Q::varchar isnull or (q.name ilike :Q::varchar ) )
-    order by `+sortQueueReportGeneral(search.Sort)+`
+    order by `+sort+`
     limit :Limit
     offset :Offset
 )
@@ -704,14 +686,14 @@ select
 	return report, nil
 }
 
+var queueTagSort = order.New(order.Columns(map[string]string{"name": "name"}), order.WithDefaults(order.Field{Name: "name", Dir: order.Asc}))
+
 // todo
 func (s SqlQueueStore) ListTags(ctx context.Context, domainId int64, search *model.ListRequest) ([]*model.Tag, model.AppError) {
-	var res []*model.Tag
-	if search.Sort == "" {
-		search.Sort = "name"
+	sort, err := queueTagSort.SQL([]string{search.Sort})
+	if err != nil {
+		return nil, model.NewBadRequestError("sqlstore.cc_queue_store.list_tags.sort", err.Error())
 	}
-	st, f := orderBy(search.Sort)
-	sort := fmt.Sprintf("order by %s %s", QuoteIdentifier(f), st)
 
 	q := `with tags as (
     select distinct tag as name
@@ -722,11 +704,12 @@ func (s SqlQueueStore) ListTags(ctx context.Context, domainId int64, search *mod
 )
 select *
 from tags
-%s
+order by %s
 limit :Limit
 offset :Offset`
 
-	_, err := s.GetReplica().WithContext(ctx).Select(&res, fmt.Sprintf(q, sort), map[string]any{
+	var res []*model.Tag
+	_, err = s.GetReplica().WithContext(ctx).Select(&res, fmt.Sprintf(q, sort), map[string]any{
 		"DomainId": domainId,
 		"Q":        search.GetQ(),
 		"Limit":    search.GetLimit(),

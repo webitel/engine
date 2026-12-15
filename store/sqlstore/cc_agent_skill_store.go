@@ -35,7 +35,7 @@ from tmp
     inner join directory.wbt_user wu on a.user_id = wu.id
     left join directory.wbt_user c on c.id = tmp.created_by
     left join directory.wbt_user u on u.id = tmp.updated_by`,
-		map[string]interface{}{
+		map[string]any{
 			"SkillId":   in.Skill.Id,
 			"AgentId":   in.Agent.Id,
 			"Capacity":  in.Capacity,
@@ -45,7 +45,11 @@ from tmp
 			"UpdatedBy": in.UpdatedBy.GetSafeId(),
 			"Enabled":   in.Enabled,
 		}); err != nil {
-		return nil, model.NewCustomCodeError("store.sql_skill_in_agent.create.app_error", fmt.Sprintf("AgentId=%v, SkillId=%v %s", in.Agent.Id, in.Skill.Id, err.Error()), extractCodeFromErr(err))
+		return nil, model.NewCustomCodeError(
+			"store.sql_skill_in_agent.create.app_error",
+			fmt.Sprintf("AgentId=%v, SkillId=%v %s", in.Agent.Id, in.Skill.Id, err.Error()),
+			extractCodeFromErr(err),
+		)
 	} else {
 		return out, nil
 	}
@@ -123,14 +127,14 @@ _error:
 func (s SqlAgentSkillStore) GetAllPage(ctx context.Context, domainId int64, search *model.SearchAgentSkillList) ([]*model.AgentSkill, model.AppError) {
 	var (
 		filters = map[string]any{
-			"DomainID": domainId,
-			"AgentIDs": pq.Array(search.AgentIds),
-			"IDs":      pq.Array(search.Ids),
-			"SkillIDs": pq.Array(search.SkillIds),
-			"Q":        search.GetQ(),
+			"DomainID":   domainId,
+			"AgentIDs":   pq.Array(search.AgentIds),
+			"IDs":        pq.Array(search.Ids),
+			"SkillIDs":   pq.Array(search.SkillIds),
+			"Q":          search.GetQ(),
 			"AgentScope": model.AGENT,
 			"SkillScope": model.SKILL,
-			"QScopes": pq.Array(search.QScopes),
+			"QScopes":    pq.Array(search.QScopes),
 		}
 
 		query = `
@@ -138,18 +142,28 @@ func (s SqlAgentSkillStore) GetAllPage(ctx context.Context, domainId int64, sear
 			and (:AgentIDs::int[] isnull or agent_id = any(:AgentIDs))
 			and (:IDs::int[] isnull or id = any(:IDs))
 			and (:SkillIDs::int[] isnull or skill_id = any(:SkillIDs))
+			and (:SkillIDs::int[] isnull or not exists(
+				select 1
+				from call_center.cc_agent a
+					inner join directory.wbt_user u on u.id = a.user_id
+				where a.id = t.agent_id and u.deleted_at notnull
+			))
 			and (
-				:Q::varchar isnull 
+				:Q::varchar isnull
 				or (:AgentScope::int = any(:QScopes::int[]) and agent_name ilike :Q::varchar)
 				or (:SkillScope::int = any(:QScopes::int[]) and skill_name ilike :Q::varchar)
 			)
 		`
-		
+
 		agentSkill []*model.AgentSkill
 	)
-	
+
 	if err := s.ListQuery(ctx, &agentSkill, search.ListRequest, query, new(model.AgentSkill), filters); err != nil {
-		return nil, model.NewInternalError("store.sql_skill_in_agent.get_all.app_error", err.Error())
+		return nil, model.NewCustomCodeError(
+			"store.sql_skill_in_agent.get_all.app_error",
+			err.Error(),
+			extractCodeFromErr(err),
+		)
 	}
 
 	return agentSkill, nil
@@ -164,7 +178,7 @@ func (s SqlAgentSkillStore) HasDisabledSkill(ctx context.Context, domainId int64
 			and s.skill_id = :SkillId::int
 			and (:Q::varchar is null or s.agent_name ilike :Q::varchar)
 		)
-		select 
+		select
 			coalesce(bool_or(f.enabled = false), false) exists_disabled,
 			coalesce(case when bool_and(f.enabled) then count(*) filter (where f.enabled = true)
 				else count(*) filter (where f.enabled = false)
@@ -173,14 +187,14 @@ func (s SqlAgentSkillStore) HasDisabledSkill(ctx context.Context, domainId int64
 	`
 
 	response := struct {
-		ExistsDisabled   bool   `json:"exists_disabled" db:"exists_disabled"`
-		PotentialRows uint32 `json:"potential_rows" db:"potential_rows"`
+		ExistsDisabled bool   `json:"exists_disabled" db:"exists_disabled"`
+		PotentialRows  uint32 `json:"potential_rows" db:"potential_rows"`
 	}{}
 
 	err := s.GetReplica().WithContext(ctx).SelectOne(&response, query, map[string]any{
 		"DomainId": domainId,
 		"SkillId":  skillId,
-		"Q": q,
+		"Q":        q,
 	})
 	if err != nil {
 		return false, 0, model.NewCustomCodeError("store.sql_skill_in_agent.has_disabled.app_error", err.Error(), extractCodeFromErr(err))
@@ -264,6 +278,7 @@ func (s SqlAgentSkillStore) UpdateMany(ctx context.Context, domainId int64, sear
                             and (:Ids::int[] isnull or sa.id = any(:Ids))
                             and (:SkillIds::int[] isnull or sa.skill_id = any(:SkillIds))
 							and (:Q::varchar is null or coalesce(wu.name, wu.username) ilike :Q::varchar)
+							and wu.deleted_at isnull
     )
    returning *
 )
@@ -284,7 +299,7 @@ from tmp
 		"UpdatedBy": path.UpdatedBy.GetSafeId(),
 		"UpdatedAt": path.UpdatedAt,
 		"SkillId":   path.Skill.GetSafeId(),
-		"Q": path.GetQ(),
+		"Q":         path.GetQ(),
 	})
 
 	if err != nil {
@@ -311,10 +326,13 @@ func (s SqlAgentSkillStore) Delete(ctx context.Context, domainId int64, search m
             select sa.id
             from call_center.cc_skill_in_agent sa
                 inner join call_center.cc_skill s on s.id = sa.skill_id
+				inner join call_center.cc_agent ca on ca.id = sa.agent_id
+				inner join directory.wbt_user wu on wu.id = ca.user_id
             where s.domain_id = :DomainId
                             and (:AgentIds::int[] isnull or sa.agent_id = any(:AgentIds))
                             and (:Ids::int[] isnull or sa.id = any(:Ids))
                             and (:SkillIds::int[] isnull or sa.skill_id = any(:SkillIds))
+							and wu.deleted_at isnull
     )
    returning *
 )
@@ -354,7 +372,7 @@ func (s SqlAgentSkillStore) CreateMany(ctx context.Context, domainId int64, in *
                :Enabled
         from unnest(:Agents::int[]) a,
              unnest(:Skill::int[]) s
-        where exists(select 1 from call_center.cc_skill ss where ss.id = s and ss.domain_id = :DomainId)  
+        where exists(select 1 from call_center.cc_skill ss where ss.id = s and ss.domain_id = :DomainId)
             and exists(select 1 from call_center.cc_agent aa where aa.id = a and aa.domain_id = :DomainId)
 		returning *
 	)

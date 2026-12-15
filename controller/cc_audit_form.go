@@ -81,11 +81,11 @@ func (c *Controller) PutAuditForm(ctx context.Context, session *auth_manager.Ses
 	if session.UseRBAC(auth_manager.PERMISSION_ACCESS_UPDATE, permission) {
 		var perm bool
 
-		if perm, err = c.app.AuditFormCheckAccess(ctx, session.Domain(0), form.Id, session.GetAclRoles(),
+		if perm, err = c.app.AuditFormCheckAccess(ctx, session.Domain(0), form.ID, session.GetAclRoles(),
 			auth_manager.PERMISSION_ACCESS_UPDATE); err != nil {
 			return nil, err
 		} else if !perm {
-			return nil, c.app.MakeResourcePermissionError(session, int64(form.Id), permission, auth_manager.PERMISSION_ACCESS_UPDATE)
+			return nil, c.app.MakeResourcePermissionError(session, int64(form.ID), permission, auth_manager.PERMISSION_ACCESS_UPDATE)
 		}
 	}
 

@@ -43,6 +43,8 @@ func (c *Controller) LoginAgentFromRequest(ctx context.Context, session *auth_ma
 		return err
 	}
 
+	r.DomainID = session.Domain(0)
+
 	permission := session.GetPermission(model.PERMISSION_SCOPE_CC_AGENT)
 	if !permission.CanRead() {
 		return c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
@@ -106,6 +108,10 @@ func (c *Controller) PauseAgent(ctx context.Context, session *auth_manager.Sessi
 		} else if !perm {
 			return c.app.MakeResourcePermissionError(session, agentId, permission, auth_manager.PERMISSION_ACCESS_READ)
 		}
+	}
+
+	if err := c.app.CheckAgentNotDeactivated(ctx, session.Domain(domainId), agentId); err != nil {
+		return err
 	}
 
 	return c.app.PauseAgent(session.Domain(domainId), agentId, payload, statusComment, timeout)
