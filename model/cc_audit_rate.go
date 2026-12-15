@@ -89,7 +89,7 @@ func (r *AuditRate) SetRate(form *AuditForm, rate Rate) AppError {
 
 	r.Answers = rate.Answers
 
-	r.Form = &Lookup{Id: int(form.Id)}
+	r.Form = &Lookup{Id: int(form.ID)}
 	r.RatedUser = rate.RatedUser
 	r.CallId = rate.CallId
 	r.ConversationId = rate.ConversationId

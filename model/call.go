@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pborman/uuid"
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 )
 
 const (
@@ -335,6 +336,21 @@ type Call struct {
 	IsConsultToQueue *bool       `json:"is_consult_to_queue,omitempty" db:"is_consult_to_queue"`
 }
 
+func (c Call) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"from": func(d order.Direction) order.Clauses {
+			return order.Clauses{
+				{Expr: `coalesce(nullif(("from"::text)::json->>'number', ''), ("from"::text)::json->>'name')`, Dir: d},
+			}
+		},
+		"to": func(d order.Direction) order.Clauses {
+			return order.Clauses{
+				{Expr: `coalesce(nullif(("to"::text)::json->>'number', ''), ("to"::text)::json->>'name')`, Dir: d},
+			}
+		},
+	}
+}
+
 type CCTask struct {
 	AppId                string               `json:"app_id" db:"app_id"`
 	HasReporting         bool                 `json:"has_reporting" db:"has_reporting"`
@@ -619,6 +635,7 @@ type HistoryCall struct {
 	QualityMetrics  *QualityMetrics  `json:"quality_metrics" db:"quality_metrics"`
 	UserAgent       string           `json:"user_agent" db:"user_agent"`
 	HideNumber      bool             `json:"hide_numer" db:"hide_number"`
+	UserTeam        *Lookup          `json:"user_team" db:"user_team"`
 }
 
 type BlindTransfer struct {
@@ -663,7 +680,7 @@ func (c HistoryCall) AllowFields() []string {
 		"transcripts", "talk_sec", "grantee", "amd_ai_logs", "amd_ai_result", "rate_id", "rated_by", "rated_user", "score_optional", "score_required",
 		"attempt_id", "allow_evaluation", "form_fields", "bridged_id", "contact", "hide_missed", "redial_id", "schemas",
 		"hangup_phrase", "blind_transfers", "from_number", "to_number", "destination_name", "forms", "conversation_id", "meeting_id", "quality_metrics",
-		"user_agent", "hide_number", "rates", "evaluation_agents",
+		"user_agent", "hide_number", "rates", "evaluation_agents", "user_team",
 	}
 }
 

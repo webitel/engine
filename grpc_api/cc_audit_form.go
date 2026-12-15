@@ -25,7 +25,7 @@ func (api *auditForm) CreateAuditForm(ctx context.Context, in *engine.CreateAudi
 	}
 
 	form := &model.AuditForm{
-		Id:          0,
+		ID:          0,
 		AclRecord:   model.AclRecord{},
 		Name:        in.GetName(),
 		Description: in.GetDescription(),
@@ -115,7 +115,7 @@ func (api *auditForm) UpdateAuditForm(ctx context.Context, in *engine.UpdateAudi
 	}
 
 	form := &model.AuditForm{
-		Id:          in.Id,
+		ID:          in.GetId(),
 		AclRecord:   model.AclRecord{},
 		Name:        in.Name,
 		Description: in.Description,
@@ -340,7 +340,7 @@ func (api *auditForm) DeleteAuditRate(ctx context.Context, in *engine.DeleteAudi
 
 func modelToProtobufAuditFrom(src *model.AuditForm) *engine.AuditForm {
 	return &engine.AuditForm{
-		Id:          src.Id,
+		Id:          src.ID,
 		CreatedAt:   model.TimeToInt64(src.CreatedAt),
 		CreatedBy:   GetProtoLookup(src.CreatedBy),
 		UpdatedAt:   model.TimeToInt64(src.UpdatedAt),

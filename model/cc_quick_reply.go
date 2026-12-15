@@ -1,9 +1,14 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
+)
 
 type QuickReply struct {
 	AclRecord
+
 	Id      int       `json:"id" db:"id"`
 	Name    string    `json:"name" db:"name"`
 	Text    string    `json:"text" db:"text"`
@@ -14,10 +19,11 @@ type QuickReply struct {
 
 type SearchQuickReply struct {
 	ListRequest
+
 	Queue []uint32
 	Ids   []uint32
 	Name  *string
-	
+
 	RestrictToAgent bool
 }
 
@@ -31,7 +37,15 @@ type QuickReplyPatch struct {
 	Article   *Lookup    `json:"article" db:"article"`
 }
 
-func (p QuickReply) AllowFields() []string {
+func (QuickReply) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"agent_priority": func(d order.Direction) order.Clauses {
+			return order.Clauses{{Expr: "agent_priority", Dir: d}}
+		},
+	}
+}
+
+func (QuickReply) AllowFields() []string {
 	return []string{"id", "created_by", "created_at", "updated_by", "updated_at", "name", "text", "teams", "queues"}
 }
 

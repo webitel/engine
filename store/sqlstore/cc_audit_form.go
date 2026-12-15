@@ -84,7 +84,6 @@ FROM ins i
 
 func (s SqlAuditFormStore) GetAllPage(ctx context.Context, domainId int64, search *model.SearchAuditForm) ([]*model.AuditForm, model.AppError) {
 	var list []*model.AuditForm
-
 	f := map[string]any{
 		"DomainId":   domainId,
 		"Ids":        pq.Array(search.Ids),
@@ -97,14 +96,12 @@ func (s SqlAuditFormStore) GetAllPage(ctx context.Context, domainId int64, searc
 		"TeamUserID": search.TeamUserID,
 	}
 
-	originalSort := search.Sort
-	if search.TeamUserID != nil && search.Sort == "" {
-		search.Sort = "case when team_ids && array(select a.team_id from call_center.cc_agent a where a.user_id = :TeamUserID::int8 and a.team_id notnull) then 0 else 1 end asc,name asc"
-		search.RawSort = true
-		f["TeamUserID"] = *search.TeamUserID
+	req := search.ListRequest
+	if search.TeamUserID != nil && req.Sort == "" {
+		req.Sort = "team_first"
 	}
 
-	err := s.ListQuery(ctx, &list, search.ListRequest,
+	err := s.ListQuery(ctx, &list, req,
 		`domain_id = :DomainId
 				and (:Q::varchar isnull or (name ilike :Q::varchar or description ilike :Q::varchar ))
 				and (:TeamUserID::int8 isnull or
@@ -126,9 +123,6 @@ func (s SqlAuditFormStore) GetAllPage(ctx context.Context, domainId int64, searc
 		return nil, model.NewCustomCodeError("store.sql_audit_form.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
-	search.Sort = originalSort
-	search.RawSort = false
-
 	return list, nil
 }
 
@@ -148,14 +142,12 @@ func (s SqlAuditFormStore) GetAllPageByGroup(ctx context.Context, domainId int64
 		"TeamUserID": search.TeamUserID,
 	}
 
-	originalSort := search.Sort
-	if search.TeamUserID != nil && search.Sort == "" {
-		search.Sort = "case when team_ids && array(select a.team_id from call_center.cc_agent a where a.user_id = :TeamUserID::int8 and a.team_id notnull) then 0 else 1 end asc,name asc"
-		search.RawSort = true
-		f["TeamUserID"] = *search.TeamUserID
+	req := search.ListRequest
+	if search.TeamUserID != nil && req.Sort == "" {
+		req.Sort = "team_first"
 	}
 
-	err := s.ListQuery(ctx, &list, search.ListRequest,
+	err := s.ListQuery(ctx, &list, req,
 		`domain_id = :DomainId
 				and (:Q::varchar isnull or (name ilike :Q::varchar or description ilike :Q::varchar ))
 				and (:TeamUserID::int8 isnull or
@@ -173,16 +165,13 @@ func (s SqlAuditFormStore) GetAllPageByGroup(ctx context.Context, domainId int64
 				and (
 					exists(select 1
 					  from call_center.cc_audit_form_acl
-					  where call_center.cc_audit_form_acl.dc = t.domain_id and call_center.cc_audit_form_acl.object = t.id 
+					  where call_center.cc_audit_form_acl.dc = t.domain_id and call_center.cc_audit_form_acl.object = t.id
 						and call_center.cc_audit_form_acl.subject = any(:Groups::int[]) and call_center.cc_audit_form_acl.access&:Access = :Access)
 		  		)`,
 		model.AuditForm{}, f)
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_audit_form.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
-
-	search.Sort = originalSort
-	search.RawSort = false
 
 	return list, nil
 }
@@ -250,7 +239,7 @@ SELECT i.id,
 FROM ins i
          LEFT JOIN directory.wbt_user uc ON uc.id = i.created_by
          LEFT JOIN directory.wbt_user u ON u.id = i.updated_by`, map[string]any{
-		"Id":          form.Id,
+		"Id":          form.ID,
 		"DomainId":    domainId,
 		"Name":        form.Name,
 		"Description": form.Description,
@@ -281,7 +270,7 @@ func (s SqlAuditFormStore) Delete(ctx context.Context, domainId int64, id int32)
 
 func (s SqlAuditFormStore) SetEditable(ctx context.Context, id int32, editable bool) model.AppError {
 	_, err := s.GetMaster().WithContext(ctx).Exec(`update call_center.cc_audit_form
-set editable = :Editable 
+set editable = :Editable
 where id = :Id`, map[string]any{
 		"Editable": editable,
 		"Id":       id,

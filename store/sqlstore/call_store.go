@@ -25,35 +25,6 @@ func NewSqlCallStore(sqlStore SqlStore) store.CallStore {
 	return us
 }
 
-// rewriteCallSort translates user-facing sort fields that map to JSON columns
-// (`from`, `to`) in the cc_call_active_list view into raw SQL expressions that
-// extract the `name`/`number` keys from the JSON. PostgreSQL's `json` type has
-// no ordering operator, so a plain ORDER BY "from" raises
-// `could not identify an ordering operator for type json`.
-// Other fields pass through unchanged.
-func rewriteCallSort(sort string) (string, bool) {
-	s := strings.TrimSpace(sort)
-	if s == "" {
-		return s, false
-	}
-	dir, field := orderBy(s)
-	if dir == "" {
-		field = s
-	}
-	nulls := "NULLS LAST"
-	if strings.EqualFold(dir, "desc") {
-		nulls = "NULLS FIRST"
-	}
-	switch field {
-	case "from":
-		return fmt.Sprintf(`coalesce(nullif(("from"::text)::json->>'number', ''), ("from"::text)::json->>'name') %s %s`, dir, nulls), true
-	case "to":
-		return fmt.Sprintf(`coalesce(nullif(("to"::text)::json->>'number', ''), ("to"::text)::json->>'name') %s %s`, dir, nulls), true
-	}
-
-	return sort, false
-}
-
 func (s SqlCallStore) GetActive(ctx context.Context, domainId int64, search *model.SearchCall) ([]*model.Call, model.AppError) {
 	var out []*model.Call
 
@@ -83,8 +54,6 @@ func (s SqlCallStore) GetActive(ctx context.Context, domainId int64, search *mod
 		"State":         pq.Array(search.State),
 	}
 
-	search.Sort, search.RawSort = rewriteCallSort(search.Sort)
-
 	err := s.ListQueryMaster(ctx, &out, search.ListRequest,
 		`domain_id = :Domain and direction notnull
 	and (:Q::text isnull or destination ~ :Q  or  from_number ~ :Q or  to_number ~ :Q)
@@ -108,7 +77,7 @@ func (s SqlCallStore) GetActive(ctx context.Context, domainId int64, search *mod
 `,
 		model.Call{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_call.get_active.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_call.get_active.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return out, nil
@@ -144,8 +113,6 @@ func (s SqlCallStore) GetActiveByGroups(ctx context.Context, domainId, userSuper
 		"Access":           auth_manager.PERMISSION_ACCESS_READ.Value(),
 		"UserSupervisorId": userSupervisorId,
 	}
-
-	search.Sort, search.RawSort = rewriteCallSort(search.Sort)
 
 	err := s.ListQueryMaster(ctx, &out, search.ListRequest,
 		`domain_id = :Domain and direction notnull
@@ -248,7 +215,7 @@ func (s SqlCallStore) GetActiveByGroups(ctx context.Context, domainId, userSuper
 `,
 		model.Call{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_call.get_active.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_call.get_active.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return out, nil
@@ -533,7 +500,7 @@ func (s SqlCallStore) GetHistory(ctx context.Context, domainId int64, search *mo
 
 	var out []*model.HistoryCall
 	if err := s.ListQueryTimeout(ctx, &out, search.ListRequest, whereQuery, model.HistoryCall{}, filters); err != nil {
-		return nil, model.NewInternalError("store.sql_call.get_history.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_call.get_history.app_error", err.Error(), extractCodeFromErr(err))
 	}
 	return out, nil
 }
@@ -704,7 +671,7 @@ func (s SqlCallStore) GetHistoryByGroups(ctx context.Context, domainId, userSupe
 `,
 		model.HistoryCall{}, f)
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_call.get_history.app_error", err.Error())
+		return nil, model.NewCustomCodeError("store.sql_call.get_history.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return out, nil

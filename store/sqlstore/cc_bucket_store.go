@@ -74,10 +74,10 @@ func (s SqlBucketStore) GetAllPage(ctx context.Context, domainId int64, search *
 		model.Bucket{}, f)
 
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_bucket.get_all.app_error", err.Error())
-	} else {
-		return buckets, nil
+		return nil, model.NewCustomCodeError("store.sql_bucket.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
+
+	return buckets, nil
 }
 
 func (s SqlBucketStore) Get(ctx context.Context, domainId int64, id int64) (*model.Bucket, model.AppError) {

@@ -438,11 +438,12 @@ type IMThreadMember struct {
 }
 
 type IMThread struct {
-	ID          string            `json:"id"`
-	Members     []*IMThreadMember `json:"members"`
-	Subject     string            `json:"subject"`
-	LastMessage string            `json:"last_msg"`
-	Channel     *IMChannel        `json:"channel,omitempty"`
+	ID             string            `json:"id"`
+	ConversationID string            `json:"conversation_id,omitempty"`
+	Members        []*IMThreadMember `json:"members"`
+	Subject        string            `json:"subject"`
+	LastMessage    string            `json:"last_msg"`
+	Channel        *IMChannel        `json:"channel,omitempty"`
 }
 
 type IMChannel struct {
@@ -593,9 +594,7 @@ func (m *Member) IsValid(maxCommunication int) AppError {
 	return nil
 }
 
-func (Member) DefaultOrder() string {
-	return "-id"
-}
+func (Member) DefaultOrder() string { return "-id" }
 
 func (m Member) AllowFields() []string {
 	return m.DefaultFields()

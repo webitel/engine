@@ -362,7 +362,7 @@ func (a *App) getSessionFromCtx(ctx context.Context) (metadata.MD, *auth_manager
 	}
 
 	if session.IsExpired() {
-		return info, nil, model.NewUnauthorizedError("api.context.session_expired.app_error", "token="+token[0])
+		return info, nil, model.NewUnauthorizedError("api.context.session_expired.app_error", "session expired")
 	}
 
 	session.SetIp(getClientIp(info))
