@@ -109,6 +109,10 @@ func (api *call) searchHistoryCall(ctx context.Context, in *engine.SearchHistory
 		SchemaIds:        in.GetSchemaId(),
 	}
 
+	if excludedQueueTypes := toQueueTypes(in.GetExcludedQueueTypes()); len(excludedQueueTypes) > 0 {
+		req.ExcludedQueueTypes = excludedQueueTypes
+	}
+
 	if in.HasFile != nil {
 		req.HasFile = model.NewBool(in.GetHasFile().GetValue())
 	}
@@ -211,6 +215,10 @@ func (api *call) searchHistoryCall(ctx context.Context, in *engine.SearchHistory
 		if req.CreatedAt.From < model.TimeToInt64(showFileFromDate) {
 			req.CreatedAt.From = model.TimeToInt64(showFileFromDate)
 		}
+	}
+
+	if in.GetHideNumber() {
+		req.Fields = append(req.Fields, "hide_number")
 	}
 
 	if list, endList, err = api.ctrl.SearchHistoryCall(ctx, session, req); err != nil {
@@ -1007,7 +1015,15 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 		Contact:          GetProtoLookup(src.Contact),
 		Schemas:          GetProtoLookups(src.Schemas),
 		QualityMetrics:   marshaProtoCallQualityMetrics(src.QualityMetrics),
+		UserAgent:        src.UserAgent,
+		HideNumber:       src.HideNumber,
+		UserTeam:         GetProtoLookup(src.UserTeam),
 	}
+
+	if src.HideNumber {
+		item.Destination = model.HideString(item.Destination, 5, 0, 2)
+	}
+
 	if src.ParentId != nil {
 		item.ParentId = *src.ParentId
 	}
@@ -1042,6 +1058,14 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 			Id:     src.From.Id,
 			Name:   src.From.Name,
 		}
+
+		if src.HideNumber {
+			if src.From.Name == src.From.Number {
+				item.From.Name = model.HideString(item.From.Name, 5, 0, 2)
+			}
+
+			item.From.Number = model.HideString(item.From.Number, 5, 0, 2)
+		}
 	}
 
 	if src.To != nil {
@@ -1050,6 +1074,14 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 			Number: setAccessString(src.To.Number, minHideString, pref, suff, hideNumbers),
 			Id:     src.To.Id,
 			Name:   src.To.Name,
+		}
+
+		if src.HideNumber {
+			if src.To.Name == src.To.Number {
+				item.To.Name = model.HideString(item.To.Name, 5, 0, 2)
+			}
+
+			item.To.Number = model.HideString(item.To.Number, 5, 0, 2)
 		}
 	}
 
@@ -1105,6 +1137,8 @@ func toEngineHistoryCall(src *model.HistoryCall, minHideString, pref, suff int, 
 	if src.ScoreRequired != nil {
 		item.ScoreRequired = *src.ScoreRequired
 	}
+	item.Rates = toCallRates(src.Rates)
+	item.EvaluationAgents = toEvaluationAgents(src.EvaluationAgents)
 
 	if src.AttemptId != nil {
 		item.AttemptId = *src.AttemptId
@@ -1250,6 +1284,55 @@ func toCallFileTranscriptLookups(src []*model.CallFileTranscriptLookup) []*engin
 			FileId: v.FileId,
 			File:   GetProtoLookup(v.File),
 		})
+	}
+
+	return res
+}
+
+func toCallRates(src []*model.CallRate) []*engine.HistoryCallRate {
+	if src == nil {
+		return nil
+	}
+
+	res := make([]*engine.HistoryCallRate, 0, len(src))
+	for _, v := range src {
+		r := &engine.HistoryCallRate{
+			Id:        v.Id,
+			CallId:    v.CallId,
+			RatedUser: GetProtoLookup(v.RatedUser),
+			RatedBy:   GetProtoLookup(v.RatedBy),
+			CreatedAt: v.CreatedAt,
+		}
+		if v.ScoreRequired != nil {
+			r.ScoreRequired = *v.ScoreRequired
+		}
+		if v.ScoreOptional != nil {
+			r.ScoreOptional = *v.ScoreOptional
+		}
+		res = append(res, r)
+	}
+
+	return res
+}
+
+func toEvaluationAgents(src []*model.EvaluationAgent) []*engine.HistoryCallEvaluationAgent {
+	if src == nil {
+		return nil
+	}
+
+	res := make([]*engine.HistoryCallEvaluationAgent, 0, len(src))
+	for _, v := range src {
+		r := &engine.HistoryCallEvaluationAgent{
+			CallId: v.CallId,
+			User:   GetProtoLookup(v.User),
+		}
+		if v.BridgedAt != nil {
+			r.BridgedAt = *v.BridgedAt
+		}
+		if v.RateId != nil {
+			r.RateId = *v.RateId
+		}
+		res = append(res, r)
 	}
 
 	return res
@@ -1426,4 +1509,50 @@ func setAccessString(str string, min, p, s int, h bool) string {
 	}
 
 	return model.HideString(str, min, p, s)
+}
+
+func toQueueTypes(types []engine.QueueType) []int8 {
+	l := len(types)
+	if l == 0 {
+		return nil
+	}
+
+	qt := make([]int8, 0, l)
+
+	for _, t := range types {
+		if parsed := toQueueType(t); t >= 0 {
+			qt = append(qt, parsed)
+		}
+	}
+
+	return qt
+}
+
+func toQueueType(t engine.QueueType) int8 {
+	switch t {
+	case engine.QueueType_QUEUE_TYPE_AGENT_TASK:
+		return model.QueueTypeAgentTask
+	case engine.QueueType_QUEUE_TYPE_INBOUND_CALL:
+		return model.QueueTypeInboundCall
+	case engine.QueueType_QUEUE_TYPE_INBOUND_CHAT:
+		return model.QueueTypeInboundChat
+	case engine.QueueType_QUEUE_TYPE_INBOUND_IM:
+		return model.QueueTypeInboundIM
+	case engine.QueueType_QUEUE_TYPE_IVR_CALL:
+		return model.QueueTypeIVRCall
+	case engine.QueueType_QUEUE_TYPE_OFFLINE:
+		return model.QueueTypeOfflineCall
+	case engine.QueueType_QUEUE_TYPE_OUTBOUND_CALL:
+		return model.QueueTypeOutboundCall
+	case engine.QueueType_QUEUE_TYPE_OUTBOUND_TASK:
+		return model.QueueTypeOutboundTask
+	case engine.QueueType_QUEUE_TYPE_PREDICTIVE_CALL:
+		return model.QueueTypePredictCall
+	case engine.QueueType_QUEUE_TYPE_PREVIEW_CALL:
+		return model.QueueTypePreviewCall
+	case engine.QueueType_QUEUE_TYPE_PROGRESSIVE_CALL:
+		return model.QueueTypeProgressiveCall
+	default:
+		return -1
+	}
 }

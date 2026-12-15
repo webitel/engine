@@ -62,10 +62,6 @@ func (api *member) CreateMember(ctx context.Context, in *engine.CreateMemberRequ
 		Skill:  GetLookup(in.Skill),
 	}
 
-	if err = m.IsValid(api.app.MaxMemberCommunications()); err != nil {
-		return nil, err
-	}
-
 	if m, err = api.app.CreateMember(ctx, session.DomainId, m); err != nil {
 		return nil, err
 	}
@@ -116,10 +112,6 @@ func (api *member) CreateMemberBulk(ctx context.Context, in *engine.CreateMember
 			Skill:          GetLookup(v.Skill),
 		}
 
-		if err = m.IsValid(api.app.MaxMemberCommunications()); err != nil {
-			return nil, err
-		}
-
 		members = append(members, m)
 	}
 	var inserted []int64
@@ -161,6 +153,63 @@ func (api *member) ReadMember(ctx context.Context, in *engine.ReadMemberRequest)
 		return nil, err
 	}
 	return toEngineMember(out), nil
+}
+
+func (api *member) SearchMemberCommunication(ctx context.Context, in *engine.SearchMemberCommunicationRequest) (*engine.ListOfMemberCommunication, error) {
+	session, err := api.app.GetSessionFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	permission := session.GetPermission(model.PERMISSION_SCOPE_CC_QUEUE)
+	if !permission.CanRead() {
+		return nil, api.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
+	}
+
+	if session.UseRBAC(auth_manager.PERMISSION_ACCESS_READ, permission) {
+		var perm bool
+		if perm, err = api.app.QueueCheckAccess(ctx, session.Domain(0), in.GetQueueId(), session.GetAclRoles(),
+			auth_manager.PERMISSION_ACCESS_READ); err != nil {
+			return nil, err
+		} else if !perm {
+			return nil, api.app.MakeResourcePermissionError(session, in.GetQueueId(), permission, auth_manager.PERMISSION_ACCESS_READ)
+		}
+	}
+
+	out, err := api.app.GetMember(ctx, session.Domain(0), in.GetQueueId(), in.GetMemberId())
+	if err != nil {
+		return nil, err
+	}
+
+	out.SortCommunications(in.GetSort())
+
+	req := model.ListRequest{Page: int(in.GetPage()), PerPage: int(in.GetSize())}
+	offset := req.GetOffset()
+	perPage := req.PerPage
+
+	items := make([]*engine.MemberCommunication, 0, perPage)
+	next := false
+
+	if offset < len(out.Communications) {
+		end := offset + perPage
+		if end >= len(out.Communications) {
+			end = len(out.Communications)
+		} else {
+			next = true
+		}
+
+		for _, c := range out.Communications[offset:end] {
+			if c == nil {
+				continue
+			}
+			items = append(items, toEngineDestination(c))
+		}
+	}
+
+	return &engine.ListOfMemberCommunication{
+		Next:  next,
+		Items: items,
+	}, nil
 }
 
 func (api *member) SearchMemberInQueue(ctx context.Context, in *engine.SearchMemberInQueueRequest) (*engine.ListMember, error) {
@@ -541,8 +590,10 @@ func (api *member) DeleteMember(ctx context.Context, in *engine.DeleteMemberRequ
 		}
 	}
 
+	const force = false
+
 	var m *model.Member
-	m, err = api.app.RemoveMember(ctx, session.Domain(in.GetDomainId()), in.GetQueueId(), in.GetId())
+	m, err = api.app.RemoveMember(ctx, session.Domain(in.GetDomainId()), in.GetQueueId(), in.GetId(), force)
 	if err != nil {
 		return nil, err
 	}
@@ -805,42 +856,6 @@ func (api *member) ResetMembersCount(ctx context.Context, in *engine.ResetMember
 	}
 
 	return &engine.ResetMembersCountResponse{Count: count}, nil
-}
-
-func (api *member) SearchMemberAttempts(ctx context.Context, in *engine.SearchMemberAttemptsRequest) (*engine.ListMemberAttempt, error) {
-	session, err := api.app.GetSessionFromCtx(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	permission := session.GetPermission(model.PERMISSION_SCOPE_CC_QUEUE)
-	if !permission.CanRead() {
-		return nil, api.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
-	}
-
-	if session.UseRBAC(auth_manager.PERMISSION_ACCESS_READ, permission) {
-		var perm bool
-		if perm, err = api.app.QueueCheckAccess(ctx, session.Domain(in.GetDomainId()), in.GetQueueId(), session.GetAclRoles(),
-			auth_manager.PERMISSION_ACCESS_READ); err != nil {
-			return nil, err
-		} else if !perm {
-			return nil, api.app.MakeResourcePermissionError(session, in.GetQueueId(), permission, auth_manager.PERMISSION_ACCESS_READ)
-		}
-	}
-
-	var list []*model.MemberAttempt
-	if list, err = api.app.GetMemberAttempts(ctx, in.GetMemberId()); err != nil {
-		return nil, err
-	}
-
-	items := make([]*engine.MemberAttempt, 0, len(list))
-	for _, v := range list {
-		items = append(items, toEngineMemberAttempt(v))
-	}
-
-	return &engine.ListMemberAttempt{
-		Items: items,
-	}, nil
 }
 
 func (api *member) SearchAttempts(ctx context.Context, in *engine.SearchAttemptsRequest) (*engine.ListAttempt, error) {
@@ -1107,59 +1122,6 @@ func (api *member) SearchMembers(ctx context.Context, in *engine.SearchMembersRe
 	}, nil
 }
 
-func toEngineMemberAttempt(src *model.MemberAttempt) *engine.MemberAttempt {
-	res := &engine.MemberAttempt{
-		Id:          src.Id,
-		CreatedAt:   src.CreatedAt,
-		Destination: src.Destination,
-		Weight:      int32(src.Weight),
-		OriginateAt: src.OriginateAt,
-		AnsweredAt:  src.AnsweredAt,
-		BridgedAt:   src.BridgedAt,
-		HangupAt:    src.HangupAt,
-		Resource: &engine.Lookup{
-			Id:   int64(src.Resource.Id),
-			Name: src.Resource.Name,
-		},
-		Logs:   UnmarshalJsonpb(src.Logs),
-		Active: src.Active,
-	}
-
-	if src.LegAId != nil {
-		res.LegAId = *src.LegAId
-	}
-	if src.LegBId != nil {
-		res.LegBId = *src.LegBId
-	}
-
-	if src.Node != nil {
-		res.Node = *src.Node
-	}
-
-	if src.Result != nil {
-		res.Result = *src.Result
-	}
-
-	if src.Agent != nil {
-		res.Agent = &engine.Lookup{
-			Id:   int64(src.Agent.Id),
-			Name: src.Agent.Name,
-		}
-	}
-	if src.Bucket != nil {
-		res.Bucket = &engine.Lookup{
-			Id:   int64(src.Bucket.Id),
-			Name: src.Bucket.Name,
-		}
-	}
-
-	if src.Attempts != nil {
-		res.Attempts = *src.Attempts
-	}
-
-	return res
-}
-
 func toEngineMember(src *model.Member) *engine.MemberInQueue {
 	res := &engine.MemberInQueue{
 		Id:        src.Id,
@@ -1225,6 +1187,28 @@ func (api *member) AssignAttempt(ctx context.Context, in *engine.AssignAttemptRe
 	return &engine.AssignAttemptResponse{}, nil
 }
 
+func (api *member) TransferAttempt(ctx context.Context, in *engine.TransferAttemptRequest) (*engine.TransferAttemptResponse, error) {
+	session, err := api.app.GetSessionFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var agentId, queueId *int64
+
+	if in.AgentId != 0 {
+		agentId = &in.AgentId
+	}
+	if in.QueueId != 0 {
+		queueId = &in.QueueId
+	}
+
+	if err = api.ctrl.TransferAttempt(ctx, session, in.AttemptId, agentId, queueId); err != nil {
+		return nil, err
+	}
+
+	return &engine.TransferAttemptResponse{}, nil
+}
+
 func (api *member) AttemptResult(ctx context.Context, in *engine.AttemptResultRequest) (*engine.AttemptResultResponse, error) {
 	session, err := api.app.GetSessionFromCtx(ctx)
 	if err != nil {
@@ -1247,8 +1231,22 @@ func (api *member) AttemptResult(ctx context.Context, in *engine.AttemptResultRe
 		waitBetweenRetries = &in.WaitBetweenRetries
 	}
 
-	err = api.ctrl.ReportingAttempt(session, in.AttemptId, in.Status, in.Description, nextOffering, expire, in.Variables,
-		in.Display, in.AgentId, in.ExcludeCurrentCommunication, waitBetweenRetries, in.OnlyCurrentCommunication)
+	err = api.ctrl.ReportingAttempt(
+		session,
+		in.AttemptId,
+		in.Status,
+		in.Description,
+		nextOffering,
+		expire,
+		in.Variables,
+		in.Display,
+		in.AgentId,
+		in.ExcludeCurrentCommunication,
+		waitBetweenRetries,
+		in.OnlyCurrentCommunication,
+		false,
+	)
+
 	if err != nil {
 		return nil, err
 	}
@@ -1280,8 +1278,21 @@ func (api *member) AttemptCallback(ctx context.Context, in *engine.AttemptCallba
 		waitBetweenRetries = &in.WaitBetweenRetries
 	}
 
-	err = api.ctrl.ReportingAttempt(session, in.AttemptId, in.Status, in.Description, nextOffering, expire, in.Variables,
-		in.Display, in.AgentId, in.ExcludeCurrentCommunication, waitBetweenRetries, in.OnlyCurrentCommunication)
+	err = api.ctrl.ReportingAttempt(
+		session,
+		in.AttemptId,
+		in.Status,
+		in.Description,
+		nextOffering,
+		expire,
+		in.Variables,
+		in.Display,
+		in.AgentId,
+		in.ExcludeCurrentCommunication,
+		waitBetweenRetries,
+		in.OnlyCurrentCommunication,
+		false,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1462,6 +1473,10 @@ func toEngineAttemptHistory(src *model.AttemptHistory) *engine.AttemptHistory {
 
 	if src.Attempts != nil {
 		item.Attempts = *src.Attempts
+	}
+
+	if src.Duration != nil {
+		item.Duration = *src.Duration
 	}
 
 	return item

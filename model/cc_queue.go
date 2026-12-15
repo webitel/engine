@@ -3,19 +3,47 @@ package model
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"strconv"
 )
 
 const (
-	QueueTypeInboundCall     int8 = 1
-	QueueTypeProgressiveCall int8 = 4
-	QueueTypePredictCall     int8 = 5
-	QueueTypeInboundChat     int8 = 6
+	QueueTypeOfflineCall int8 = iota
+	QueueTypeInboundCall
+	QueueTypeIVRCall
+	QueueTypePreviewCall
+	QueueTypeProgressiveCall
+	QueueTypePredictCall
+	QueueTypeInboundChat
+	QueueTypeAgentTask
+	QueueTypeOutboundTask
+	QueueTypeInboundIM
+	QueueTypeOutboundCall
 )
 
 const (
-	QueuePayloadProgressiveCountKey   string = "progressive_count"
-	QueueDefaultProgressiveCountValue int    = 1
+	QueuePayloadProgressiveCountKey string = "progressive_count"
+	QueuePayloadMaxAgentLineKey     string = "max_agent_line"
+	QueuePayloadAgentRingtoneKey    string = "agent_ringtone"
+	// QueuePayloadCommunicationTimeoutsKey holds the dial timeout of a predictive queue per communication type:
+	// [{"type_id": 1, "timeout": 30}]. A type without an entry uses the queue's originate_timeout.
+	QueuePayloadCommunicationTimeoutsKey string = "communication_timeouts"
+	// QueuePayloadSequentialCommunicationsKey makes a predictive queue dial every communication of the member
+	// within one attempt.
+	QueuePayloadSequentialCommunicationsKey string = "sequential_communications"
+	// QueuePayloadWaitAgentSchemaIdKey is the routing schema a predictive queue starts for an answered member
+	// when no agent became free within max_wait_time. Not set: the call is hung up.
+	QueuePayloadWaitAgentSchemaIdKey string = "wait_agent_schema_id"
+)
+
+// agentRingtonePattern accepts a plain ringtone file name, without a path.
+var agentRingtonePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+const (
+	QueueDefaultProgressiveCountValue int = 1
+	QueueDefaultMaxAgentLine          int = 5
+	QueueAgentRingtoneMaxLength       int = 255
+	QueueCommunicationTimeoutMaxSec   int = 3600
 )
 
 type Queue struct {
@@ -317,44 +345,248 @@ func (q *Queue) Patch(p *QueuePatch) {
 }
 
 func (q *Queue) IsValid() AppError {
-	if q.Calendar == nil && !(q.Type == QueueTypeInboundCall || q.Type == QueueTypeInboundChat) {
-		return NewBadRequestError("model.queue.valid.calendar", "Calendar is required")
+	if q == nil {
+		return NewBadRequestError("model.cc_queue.validate.empty", "Queue configuration cannot be empty")
 	}
 
-	if q.Type == QueueTypePredictCall || q.Type == QueueTypeProgressiveCall {
-		if q.Payload == nil {
-			q.Payload = make(StringInterface)
+	if q.Payload == nil {
+		return NewBadRequestError("model.cc_queue.validate.payload.empty", "Queue payload is required and cannot be empty")
+	}
+
+	if err := q.prepareProgressiveCount(); err != nil {
+		return err
+	}
+
+	if err := q.validateMaxAgentLines(); err != nil {
+		return err
+	}
+
+	if err := q.validateCalendar(); err != nil {
+		return err
+	}
+
+	if err := q.validateAgentRingtone(); err != nil {
+		return err
+	}
+
+	if err := q.validateCommunicationTimeouts(); err != nil {
+		return err
+	}
+
+	if err := q.validateSequentialCommunications(); err != nil {
+		return err
+	}
+
+	if err := q.validateWaitAgentSchemaId(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (q *Queue) prepareProgressiveCount() AppError {
+	if !q.IsProgressiveOrPredictive() {
+		return nil
+	}
+
+	progressiveCountValue, exists := q.Payload[QueuePayloadProgressiveCountKey]
+	if !exists {
+		progressiveCountValue = QueueDefaultProgressiveCountValue
+	}
+
+	progessiveCount, err := q.tryRetrieveNumberConfigurationParameter(QueuePayloadProgressiveCountKey, progressiveCountValue)
+	if err != nil {
+		progessiveCount = QueueDefaultProgressiveCountValue
+	}
+
+	q.Payload[QueuePayloadProgressiveCountKey] = max(progessiveCount, QueueDefaultProgressiveCountValue)
+
+	return nil
+}
+
+func (q *Queue) tryRetrieveNumberConfigurationParameter(paramName string, value any) (int, AppError) {
+	var result int
+
+	switch r := value.(type) {
+	case int:
+		result = r
+	case float64:
+		if r != float64(int(r)) {
+			return 0, NewBadRequestError(
+				"model.cc_queue.validate.config.decimal_not_allowed",
+				fmt.Sprintf("Parameter '%s' must be a whole integer number, got float '%v'", paramName, r),
+			)
+		}
+		result = int(r)
+	case float32:
+		if r != float32(int(r)) {
+			return 0, NewBadRequestError(
+				"model.cc_queue.validate.config.decimal_not_allowed",
+				fmt.Sprintf("Parameter '%s' must be a whole integer number, got float '%v'", paramName, r),
+			)
+		}
+		result = int(r)
+	case string:
+		parsed, err := strconv.Atoi(r)
+		if err != nil {
+			return 0, NewBadRequestError(
+				"model.cc_queue.validate.config.invalid_string_number",
+				fmt.Sprintf("Parameter '%s' value '%s' cannot be parsed as an integer", paramName, r),
+			)
+		}
+		result = parsed
+	default:
+		return 0, NewBadRequestError(
+			"model.cc_queue.validate.config.unsupported_type",
+			fmt.Sprintf("Parameter '%s' received unsupported data type '%T'. Expected number or numeric string", paramName, r),
+		)
+	}
+
+	return result, nil
+}
+
+func (q *Queue) validateMaxAgentLines() AppError {
+	if !q.IsProgressiveOrPredictive() {
+		return nil
+	}
+
+	maxAgentLinesValue, exists := q.Payload[QueuePayloadMaxAgentLineKey]
+	if !exists {
+		q.Payload[QueuePayloadMaxAgentLineKey] = QueueDefaultMaxAgentLine
+		return nil
+	}
+
+	maxAgentLines, err := q.tryRetrieveNumberConfigurationParameter(QueuePayloadMaxAgentLineKey, maxAgentLinesValue)
+	if err != nil {
+		q.Payload[QueuePayloadMaxAgentLineKey] = QueueDefaultMaxAgentLine
+		return nil
+	}
+
+	q.Payload[QueuePayloadMaxAgentLineKey] = max(maxAgentLines, QueueDefaultMaxAgentLine)
+
+	return nil
+}
+
+func (q *Queue) validateCalendar() AppError {
+	if !q.RequireCalendar() {
+		return nil
+	}
+
+	if q.Calendar.IsEmpty() {
+		return NewBadRequestError(
+			"model.cc_queue.validate.calendar.required",
+			"A calendar is required for outbound or non-inbound queue types",
+		)
+	}
+
+	return nil
+}
+
+func (q *Queue) validateAgentRingtone() AppError {
+	value, exists := q.Payload[QueuePayloadAgentRingtoneKey]
+	if !exists || value == nil {
+		return nil
+	}
+
+	ringtone, ok := value.(string)
+	if ok && ringtone == "" {
+		return nil
+	}
+
+	if !ok || len(ringtone) > QueueAgentRingtoneMaxLength || !agentRingtonePattern.MatchString(ringtone) {
+		return NewBadRequestError(
+			"model.cc_queue.validate.payload.agent_ringtone.invalid",
+			fmt.Sprintf("Parameter '%s' must be a file name of letters, digits, dots, dashes or underscores, up to %d characters",
+				QueuePayloadAgentRingtoneKey, QueueAgentRingtoneMaxLength),
+		)
+	}
+
+	return nil
+}
+
+// validateCommunicationTimeouts checks communication_timeouts and stores it
+// normalized: whole numbers, one entry per communication type.
+func (q *Queue) validateCommunicationTimeouts() AppError {
+	value, exists := q.Payload[QueuePayloadCommunicationTimeoutsKey]
+	if !exists || value == nil {
+		return nil
+	}
+
+	invalid := func(details string) AppError {
+		return NewBadRequestError(
+			"model.cc_queue.validate.payload.communication_timeouts.invalid",
+			fmt.Sprintf("Parameter '%s' must be a list of {\"type_id\": int, \"timeout\": int}: %s",
+				QueuePayloadCommunicationTimeoutsKey, details),
+		)
+	}
+
+	items, ok := value.([]any)
+	if !ok {
+		return invalid("not a list")
+	}
+
+	res := make([]map[string]any, 0, len(items))
+	seen := make(map[int]struct{}, len(items))
+	for i, item := range items {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			return invalid(fmt.Sprintf("item %d is not an object", i))
 		}
 
-		progressiveCountValue, exists := q.Payload[QueuePayloadProgressiveCountKey]
-		if !exists {
-			progressiveCountValue = QueueDefaultProgressiveCountValue
+		typeId, err := q.tryRetrieveNumberConfigurationParameter(QueuePayloadCommunicationTimeoutsKey+".type_id", entry["type_id"])
+		if err != nil || typeId <= 0 {
+			return invalid(fmt.Sprintf("item %d: type_id must be a positive integer", i))
 		}
 
-		var progessiveCount int
-		switch r := progressiveCountValue.(type) {
-		case int:
-			progessiveCount = r
-		case float64:
-			progessiveCount = int(r)
-		case float32:
-			progessiveCount = int(r)
-		case string:
-			parsed, err := strconv.Atoi(r)
-			if err != nil {
-				return NewBadRequestError("model.queue.valid.progressive_count_unconvertable_from_string", err.Error())
-			}
-
-			progessiveCount = parsed
-		default:
-			return NewBadRequestError("model.queue.valid.unsupported_type", fmt.Sprintf("Received unsupported type for progressive count: %T", r))
+		timeout, err := q.tryRetrieveNumberConfigurationParameter(QueuePayloadCommunicationTimeoutsKey+".timeout", entry["timeout"])
+		if err != nil || timeout <= 0 || timeout > QueueCommunicationTimeoutMaxSec {
+			return invalid(fmt.Sprintf("item %d: timeout must be from 1 to %d seconds", i, QueueCommunicationTimeoutMaxSec))
 		}
 
-		if progessiveCount <= 0 {
-			progessiveCount = QueueDefaultProgressiveCountValue
+		if _, dup := seen[typeId]; dup {
+			return invalid(fmt.Sprintf("type_id %d is set more than once", typeId))
 		}
+		seen[typeId] = struct{}{}
 
-		q.Payload[QueuePayloadProgressiveCountKey] = progessiveCount
+		res = append(res, map[string]any{"type_id": typeId, "timeout": timeout})
+	}
+
+	q.Payload[QueuePayloadCommunicationTimeoutsKey] = res
+
+	return nil
+}
+
+// validateWaitAgentSchemaId checks wait_agent_schema_id and stores it as a whole number.
+func (q *Queue) validateWaitAgentSchemaId() AppError {
+	value, exists := q.Payload[QueuePayloadWaitAgentSchemaIdKey]
+	if !exists || value == nil {
+		return nil
+	}
+
+	schemaId, err := q.tryRetrieveNumberConfigurationParameter(QueuePayloadWaitAgentSchemaIdKey, value)
+	if err != nil || schemaId <= 0 {
+		return NewBadRequestError(
+			"model.cc_queue.validate.payload.wait_agent_schema_id.invalid",
+			fmt.Sprintf("Parameter '%s' must be a positive integer schema id", QueuePayloadWaitAgentSchemaIdKey),
+		)
+	}
+
+	q.Payload[QueuePayloadWaitAgentSchemaIdKey] = schemaId
+
+	return nil
+}
+
+func (q *Queue) validateSequentialCommunications() AppError {
+	value, exists := q.Payload[QueuePayloadSequentialCommunicationsKey]
+	if !exists || value == nil {
+		return nil
+	}
+
+	if _, ok := value.(bool); !ok {
+		return NewBadRequestError(
+			"model.cc_queue.validate.payload.sequential_communications.invalid",
+			fmt.Sprintf("Parameter '%s' must be a boolean", QueuePayloadSequentialCommunicationsKey),
+		)
 	}
 
 	return nil
@@ -401,4 +633,21 @@ func (q *Queue) AfterSchemaId() *int64 {
 		return NewInt64(int64(q.AfterSchema.Id))
 	}
 	return nil
+}
+
+func (q *Queue) IsProgressiveOrPredictive() bool {
+	return q.Type == QueueTypePredictCall || q.Type == QueueTypeProgressiveCall
+}
+
+func (q *Queue) IsInbound() bool {
+	switch q.Type {
+	case QueueTypeInboundCall, QueueTypeInboundChat, QueueTypeInboundIM:
+		return true
+	default:
+		return false
+	}
+}
+
+func (q *Queue) RequireCalendar() bool {
+	return !q.IsInbound()
 }

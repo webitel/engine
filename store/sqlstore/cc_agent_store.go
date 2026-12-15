@@ -12,14 +12,27 @@ import (
 	"github.com/webitel/engine/model"
 	"github.com/webitel/engine/pkg/wbt/auth_manager"
 	"github.com/webitel/engine/store"
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 )
 
 type SqlAgentStore struct {
 	SqlStore
+	descTrackTimeoutSec int
 }
 
-func NewSqlAgentStore(sqlStore SqlStore) store.AgentStore {
-	us := &SqlAgentStore{sqlStore}
+func NewSqlAgentStore(sqlStore SqlStore, descTrackTimeoutSec *int) store.AgentStore {
+	var descTrackTimeoutSecValue int
+
+	if descTrackTimeoutSec == nil || *descTrackTimeoutSec <= 0 {
+		descTrackTimeoutSecValue = 75
+	} else {
+		descTrackTimeoutSecValue = *descTrackTimeoutSec
+	}
+
+	us := &SqlAgentStore{
+		SqlStore:            sqlStore,
+		descTrackTimeoutSec: descTrackTimeoutSecValue,
+	}
 	return us
 }
 
@@ -163,24 +176,25 @@ func (s SqlAgentStore) GetAllPage(ctx context.Context, domainId int64, search *m
 		searchOperator = ILikeComparisonOperator
 	}
 	f := map[string]any{
-		"DomainId":      domainId,
-		"Ids":           pq.Array(search.Ids),
-		"Q":             q,
-		"TeamIds":       pq.Array(search.TeamIds),
-		"AllowChannels": pq.Array(search.AllowChannels),
-		"SupervisorIds": pq.Array(search.SupervisorIds),
-		"RegionIds":     pq.Array(search.RegionIds),
-		"AuditorIds":    pq.Array(search.AuditorIds),
-		"SkillIds":      pq.Array(search.SkillIds),
-		"QueueIds":      pq.Array(search.QueueIds),
-		"IsSupervisor":  search.IsSupervisor,
-		"NotSupervisor": search.NotSupervisor,
-		"Extensions":    pq.Array(search.Extensions),
-		"UserIds":       pq.Array(search.UserIds),
-		"NotTeamIds":    pq.Array(search.NotTeamIds),
-		"NotSkillIds":   pq.Array(search.NotSkillIds),
-		"SkillGroupIds": pq.Array(search.SkillGroupIds),
-		"NotUserIds":    pq.Array(search.NotUserIds),
+		"DomainId":        domainId,
+		"Ids":             pq.Array(search.Ids),
+		"Q":               q,
+		"TeamIds":         pq.Array(search.TeamIds),
+		"AllowChannels":   pq.Array(search.AllowChannels),
+		"SupervisorIds":   pq.Array(search.SupervisorIds),
+		"RegionIds":       pq.Array(search.RegionIds),
+		"AuditorIds":      pq.Array(search.AuditorIds),
+		"SkillIds":        pq.Array(search.SkillIds),
+		"QueueIds":        pq.Array(search.QueueIds),
+		"IsSupervisor":    search.IsSupervisor,
+		"NotSupervisor":   search.NotSupervisor,
+		"Extensions":      pq.Array(search.Extensions),
+		"UserIds":         pq.Array(search.UserIds),
+		"NotTeamIds":      pq.Array(search.NotTeamIds),
+		"NotSkillIds":     pq.Array(search.NotSkillIds),
+		"UserDeactivated": search.UserDeactivated,
+		"NotUserIds":      pq.Array(search.NotUserIds),
+		"SkillGroupIds":   pq.Array(search.SkillGroupIds),
 	}
 	err := s.ListQuery(ctx, &agents, search.ListRequest,
 		fmt.Sprintf(`domain_id = :DomainId
@@ -207,6 +221,7 @@ func (s SqlAgentStore) GetAllPage(ctx context.Context, domainId int64, search *m
 				and (:NotSupervisor::bool isnull or not is_supervisor = :NotSupervisor)
 				and (:SkillIds::int[] isnull or exists(select 1 from call_center.cc_skill_in_agent sia where sia.agent_id = t.id and sia.skill_id = any(:SkillIds)))
 				and (:NotSkillIds::int[] isnull or not exists(select 1 from call_center.cc_skill_in_agent sia where sia.agent_id = t.id and sia.skill_id = any(:NotSkillIds)))
+				and (:UserDeactivated::bool isnull or user_deactivated = :UserDeactivated)
 				and (:SkillGroupIds::int8[] isnull or exists(select 1 from call_center.cc_agent_in_skill_group aig where aig.agent_id = t.id and aig.skill_group_id = any(:SkillGroupIds)))
 				and (:NotUserIds::int8[] isnull or not user_id = any(:NotUserIds))
 				and (:Q::varchar isnull or (name %s :Q::varchar or description %[1]s :Q::varchar or status %[1]s :Q::varchar or extension %[1]s :Q::varchar))`, searchOperator),
@@ -222,25 +237,26 @@ func (s SqlAgentStore) GetAllPageByGroups(ctx context.Context, domainId int64, g
 	var agents []*model.Agent
 
 	f := map[string]any{
-		"Groups":        pq.Array(groups),
-		"Access":        auth_manager.PERMISSION_ACCESS_READ.Value(),
-		"DomainId":      domainId,
-		"Ids":           pq.Array(search.Ids),
-		"Q":             search.GetRegExpQ(),
-		"TeamIds":       pq.Array(search.TeamIds),
-		"AllowChannels": pq.Array(search.AllowChannels),
-		"SupervisorIds": pq.Array(search.SupervisorIds),
-		"RegionIds":     pq.Array(search.RegionIds),
-		"AuditorIds":    pq.Array(search.AuditorIds),
-		"SkillIds":      pq.Array(search.SkillIds),
-		"QueueIds":      pq.Array(search.QueueIds),
-		"IsSupervisor":  search.IsSupervisor,
-		"NotSupervisor": search.NotSupervisor,
-		"Extensions":    pq.Array(search.Extensions),
-		"UserIds":       pq.Array(search.UserIds),
-		"NotTeamIds":    pq.Array(search.NotTeamIds),
-		"NotSkillIds":   pq.Array(search.NotSkillIds),
-		"SkillGroupIds": pq.Array(search.SkillGroupIds),
+		"Groups":          pq.Array(groups),
+		"Access":          auth_manager.PERMISSION_ACCESS_READ.Value(),
+		"DomainId":        domainId,
+		"Ids":             pq.Array(search.Ids),
+		"Q":               search.GetRegExpQ(),
+		"TeamIds":         pq.Array(search.TeamIds),
+		"AllowChannels":   pq.Array(search.AllowChannels),
+		"SupervisorIds":   pq.Array(search.SupervisorIds),
+		"RegionIds":       pq.Array(search.RegionIds),
+		"AuditorIds":      pq.Array(search.AuditorIds),
+		"SkillIds":        pq.Array(search.SkillIds),
+		"QueueIds":        pq.Array(search.QueueIds),
+		"IsSupervisor":    search.IsSupervisor,
+		"NotSupervisor":   search.NotSupervisor,
+		"Extensions":      pq.Array(search.Extensions),
+		"UserIds":         pq.Array(search.UserIds),
+		"NotTeamIds":      pq.Array(search.NotTeamIds),
+		"NotSkillIds":     pq.Array(search.NotSkillIds),
+		"UserDeactivated": search.UserDeactivated,
+		"SkillGroupIds":   pq.Array(search.SkillGroupIds),
 	}
 
 	err := s.ListQuery(ctx, &agents, search.ListRequest,
@@ -268,6 +284,7 @@ func (s SqlAgentStore) GetAllPageByGroups(ctx context.Context, domainId int64, g
 				))
 				and (:SkillIds::int[] isnull or exists(select 1 from call_center.cc_skill_in_agent sia where sia.agent_id = t.id and sia.skill_id = any(:SkillIds)))
 				and (:NotSkillIds::int[] isnull or not exists(select 1 from call_center.cc_skill_in_agent sia where sia.agent_id = t.id and sia.skill_id = any(:NotSkillIds)))
+				and (:UserDeactivated::bool isnull or user_deactivated = :UserDeactivated)
 				and (:SkillGroupIds::int8[] isnull or exists(select 1 from call_center.cc_agent_in_skill_group aig where aig.agent_id = t.id and aig.skill_group_id = any(:SkillGroupIds)))
 				and (:Q::varchar isnull or (name ~ :Q::varchar or description ~ :Q::varchar or status ~ :Q::varchar or extension ~ :Q::varchar))
 				and (
@@ -310,10 +327,13 @@ func (s SqlAgentStore) GetActiveTask(ctx context.Context, domainId, id int64) ([
 		    m.variables,
 		    m.name as member_name,
 		    call_center.cc_view_timestamp(a.bridged_at) as bridged_at,
-		    a.agent_id
+		    a.agent_id,
+		    call_center.cc_view_timestamp(a.offering_at) as offering_at,
+		    case when a.channel = 'task' then t.task_accept_timeout end as team_accept_timeout
 		from call_center.cc_member_attempt a
 		inner join call_center.cc_agent a2 on a2.id = a.agent_id
 		left join call_center.cc_member m on a.member_id = m.id
+		left join call_center.cc_team t on t.id = a.team_id
 		where
 			a.agent_id = :AgentId
 		    and a2.domain_id = :DomainId
@@ -367,7 +387,8 @@ func (s SqlAgentStore) Get(ctx context.Context, domainId, id int64) (*model.Agen
 			   a.supervisor as is_supervisor,
 			   a.screen_control,
 			   t.screen_control is false allow_set_screen_control,
-			   ct.extension
+			   ct.extension,
+			   ct.deleted_at notnull as user_deactivated
 		FROM call_center.cc_agent a
 				 LEFT JOIN directory.wbt_user ct ON ct.id = a.user_id
 				 LEFT JOIN storage.media_files g ON g.id = a.greeting_media_id
@@ -438,7 +459,8 @@ func (s SqlAgentStore) Update(ctx context.Context, agent *model.Agent) (*model.A
 			   call_center.cc_get_lookup(r.id, r.name) as region,
 			   a.supervisor as is_supervisor,
 			   a.screen_control,
-			   t.screen_control is false allow_set_screen_control
+			   t.screen_control is false allow_set_screen_control,
+			   ct.deleted_at notnull as user_deactivated
 		FROM  a
 				 LEFT JOIN directory.wbt_user ct ON ct.id = a.user_id
 				 LEFT JOIN storage.media_files g ON g.id = a.greeting_media_id
@@ -588,10 +610,20 @@ group by q.id`, map[string]any{
 	return stats, nil
 }
 
+var agentStateHistorySort = order.New(order.Columns(map[string]string{
+	"id":        "id",
+	"channel":   "channel",
+	"state":     "state",
+	"joined_at": "joined_at",
+	"leaved_at": "leaved_at",
+	"duration":  "duration",
+	"agent":     `agent->>'name'`,
+}), order.WithDefaults(order.Field{Name: "joined_at", Dir: order.Desc}))
+
 func (s SqlAgentStore) HistoryState(ctx context.Context, domainId int64, search *model.SearchAgentState) ([]*model.AgentState, model.AppError) {
-	order := GetOrderBy("cc_agent_state_history", search.Sort)
-	if order == "" {
-		order = "order by joined_at desc"
+	order, err := agentStateHistorySort.SQL([]string{search.Sort})
+	if err != nil {
+		return nil, model.NewBadRequestError("sqlstore.cc_agent_store.history_state.sort", err.Error())
 	}
 
 	query := `
@@ -621,7 +653,7 @@ func (s SqlAgentStore) HistoryState(ctx context.Context, domainId int64, search 
 		)
 		select *
 		from history_leaved_at
-	` + order + `
+	    order by ` + order + `
 		limit :Limit
 		offset :Offset
 	`
@@ -649,6 +681,7 @@ func (s SqlAgentStore) LookupNotExistsUsers(ctx context.Context, domainId int64,
 		`select u.id, COALESCE(u.name::text, u.username) COLLATE "default" as name
 from directory.wbt_user u
 where u.dc = :DomainId
+  and u.deleted_at isnull
   and not exists(select 1 from call_center.cc_agent a where a.domain_id = :DomainId and a.user_id = u.id)
   and   ( (:Q::varchar isnull or (COALESCE(u.name::text, u.username) COLLATE "default" ilike :Q::varchar ) ))
 order by COALESCE(u.name::text, u.username) COLLATE "default"
@@ -672,6 +705,7 @@ func (s SqlAgentStore) LookupNotExistsUsersByGroups(ctx context.Context, domainI
 		`select u.id, COALESCE(u.name::text, u.username) COLLATE "default" as name
 from directory.wbt_user u
 where u.dc = :DomainId
+  and u.deleted_at isnull
   and not exists(select 1 from call_center.cc_agent a where a.domain_id = :DomainId and a.user_id = u.id)
   and (
 	exists(select 1
@@ -695,6 +729,40 @@ offset :Offset`, map[string]any{
 	}
 }
 
+func (s SqlAgentStore) IsUserDeactivated(ctx context.Context, domainId, userId int64) (bool, model.AppError) {
+	deactivated, err := s.GetMaster().WithContext(ctx).SelectInt(`select count(*)
+from directory.wbt_user u
+where u.id = :UserId
+  and u.dc = :DomainId
+  and u.deleted_at notnull`, map[string]any{
+		"UserId":   userId,
+		"DomainId": domainId,
+	})
+	if err != nil {
+		return false, model.NewCustomCodeError("store.sql_agent.user_deactivated.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return deactivated > 0, nil
+}
+
+func (s SqlAgentStore) DeactivatedAgents(ctx context.Context, domainId int64, agentIds []int64) ([]int64, model.AppError) {
+	var ids []int64
+	_, err := s.GetMaster().WithContext(ctx).Select(&ids, `select a.id
+from call_center.cc_agent a
+    inner join directory.wbt_user u on u.id = a.user_id
+where a.domain_id = :DomainId
+  and a.id = any(:AgentIds::int8[])
+  and u.deleted_at notnull`, map[string]any{
+		"DomainId": domainId,
+		"AgentIds": pq.Array(agentIds),
+	})
+	if err != nil {
+		return nil, model.NewCustomCodeError("store.sql_agent.deactivated_agents.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return ids, nil
+}
+
 func (s SqlAgentStore) GetSession(ctx context.Context, domainId, userId int64) (*model.AgentSession, model.AppError) {
 	var agent *model.AgentSession
 	err := s.GetMaster().WithContext(ctx).SelectOne(&agent, `select a.id as agent_id,
@@ -715,7 +783,7 @@ func (s SqlAgentStore) GetSession(ctx context.Context, domainId, userId int64) (
         FROM directory.wbt_user aud
         WHERE aud.id = any(a.auditor_ids)) auditor,
     	a.screen_control,
-    	exists(select 1 from call_center.socket_session_view ss where ss.user_id = a.user_id and ss.pong < 65 and application_name = 'desc_track') as desc_track,
+    	exists(select 1 from call_center.socket_session_view ss where ss.user_id = a.user_id and ss.pong < :DescTrackTimeoutSec and application_name = 'desc_track') as desc_track,
      	call_center.cc_get_lookup(os.id, os.name) as online_status
 from call_center.cc_agent a
 	 left join call_center.cc_team t on t.id = a.team_id
@@ -731,8 +799,9 @@ from call_center.cc_agent a
                      WHERE c.agent_id = a.id) ch ON true
     left join call_center.cc_online_skills os on os.id = a.status_id
 where a.user_id = :UserId and a.domain_id = :DomainId`, map[string]any{
-		"UserId":   userId,
-		"DomainId": domainId,
+		"UserId":              userId,
+		"DomainId":            domainId,
+		"DescTrackTimeoutSec": s.descTrackTimeoutSec,
 	})
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_agent.get_session.app_error", err.Error(), extractCodeFromErr(err))
@@ -896,6 +965,30 @@ order by c.name;`, map[string]any{
 	return res, nil
 }
 
+var agentStatusSort = order.New(order.Columns(map[string]string{
+	"name":            "t.name",
+	"status":          "t.status",
+	"status_duration": "t.status_duration",
+	"status_comment":  "t.status_comment",
+	"extension":       "t.extension",
+	"online":          "t.online",
+	"offline":         "t.offline",
+	"pause":           "t.pause",
+	"pause_cause":     "t.pause_cause",
+	"utilization":     "t.utilization",
+	"call_time":       "t.call_time",
+	"handles":         "t.handles",
+	"missed":          "t.missed",
+	"chat_count":      "t.chat_count",
+	"chat_time":       "t.chat_time",
+	"occupancy":       "t.occupancy",
+	"transferred":     "t.transferred",
+	"max_bridged_at":  "t.max_bridged_at",
+	"max_offering_at": "t.max_offering_at",
+	"team":            `t.team->>'name'`,
+	"user":            `t."user"->>'name'`,
+}))
+
 // FIXME sort, columns
 // allow_change
 func (s SqlAgentStore) StatusStatistic(ctx context.Context, domainId, supervisorUserId int64, groups []int, access auth_manager.PermissionAccess, search *model.SearchAgentStatusStatistic) ([]*model.AgentStatusStatistics, model.AppError) {
@@ -912,37 +1005,44 @@ func (s SqlAgentStore) StatusStatistic(ctx context.Context, domainId, supervisor
 		searchOperator = ILikeComparisonOperator
 	}
 
-	sort = GetOrderBy("t", search.Sort)
+	sort, err := agentStatusSort.SQL([]string{search.Sort})
+	if err != nil {
+		return nil, model.NewBadRequestError("sqlstore.cc_agent_store.status_statistics.sort", err.Error())
+	}
 
 	if sort == "" {
-		sort = `order by case t.status
+		sort = `case t.status
              when 'break_out' then 0
              when 'pause' then 1
              when 'online' then 2
              else 3 end, t.name`
 	}
 
+	sort = "order by " + sort
+
 	f := map[string]any{
 		"DomainId":         domainId,
 		"UserSupervisorId": supervisorUserId,
 		//"Groups":     pq.Array(groups),
 		//"Access":     access.Value(),
-		"Q":             q,
-		"Limit":         search.GetLimit(),
-		"Offset":        search.GetOffset(),
-		"From":          model.GetBetweenFromTime(&search.Time),
-		"To":            model.GetBetweenToTime(&search.Time),
-		"UFrom":         model.GetBetweenFrom(search.Utilization),
-		"UTo":           model.GetBetweenTo(search.Utilization),
-		"AgentIds":      pq.Array(search.AgentIds),
-		"Status":        pq.Array(search.Status),
-		"QueueIds":      pq.Array(search.QueueIds),
-		"TeamIds":       pq.Array(search.TeamIds),
-		"SkillIds":      pq.Array(search.SkillIds),
-		"RegionIds":     pq.Array(search.RegionIds),
-		"AuditorIds":    pq.Array(search.AuditorIds),
-		"SupervisorIds": pq.Array(search.SupervisorIds),
-		"HasCall":       search.HasCall,
+		"Q":                   q,
+		"Limit":               search.GetLimit(),
+		"Offset":              search.GetOffset(),
+		"From":                model.GetBetweenFromTime(&search.Time),
+		"To":                  model.GetBetweenToTime(&search.Time),
+		"UFrom":               model.GetBetweenFrom(search.Utilization),
+		"UTo":                 model.GetBetweenTo(search.Utilization),
+		"AgentIds":            pq.Array(search.AgentIds),
+		"Status":              pq.Array(search.Status),
+		"QueueIds":            pq.Array(search.QueueIds),
+		"TeamIds":             pq.Array(search.TeamIds),
+		"SkillIds":            pq.Array(search.SkillIds),
+		"RegionIds":           pq.Array(search.RegionIds),
+		"AuditorIds":          pq.Array(search.AuditorIds),
+		"SupervisorIds":       pq.Array(search.SupervisorIds),
+		"HasCall":             search.HasCall,
+		"UserDeactivated":     search.UserDeactivated,
+		"DescTrackTimeoutSec": s.descTrackTimeoutSec,
 	}
 
 	query := fmt.Sprintf(`select agent_id,
@@ -973,13 +1073,15 @@ func (s SqlAgentStore) StatusStatistic(ctx context.Context, domainId, supervisor
        chat_time,
        coalesce(occupancy, 0) as occupancy,
        desc_track,
-       screen_control
+       screen_control,
+       user_deactivated
 from (
          select a.id                                                                                  agent_id,
                 a.domain_id,
+                u.deleted_at notnull                                                                  user_deactivated,
                 coalesce(u.name, u.username)::varchar COLLATE "default"                      as                                  name,
                 coalesce(u.extension, '')                         as                                  extension,
-                exists(select 1 from call_center.socket_session_view ss where ss.user_id = a.user_id and ss.pong < 65 and application_name = 'desc_track') as desc_track,
+                exists(select 1 from call_center.socket_session_view ss where ss.user_id = a.user_id and ss.pong < :DescTrackTimeoutSec and application_name = 'desc_track') as desc_track,
                 a.status,
 				a.status_comment,
                 extract(epoch from x.t)::int                                                          status_duration,
@@ -1157,11 +1259,11 @@ where t.domain_id = :DomainId
   and (:RegionIds::int[] isnull or (t.region_id notnull and t.region_id = any (:RegionIds::int[])))
   and (:AuditorIds::int[] isnull or (t.auditor_ids notnull and t.auditor_ids && :AuditorIds::int8[]))
   and (:HasCall::bool isnull or (not :HasCall or active_call_id notnull))
+  and (:UserDeactivated::bool isnull or t.user_deactivated = :UserDeactivated)
 %s
 limit :Limit offset :Offset`, searchOperator, sort)
 
-	_, err := s.GetMaster().WithContext(ctx).Select(&list, query, f)
-	if err != nil {
+	if _, err := s.GetMaster().WithContext(ctx).Select(&list, query, f); err != nil {
 		return nil, model.NewCustomCodeError("store.sql_agent.get_status_stats.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
@@ -1200,8 +1302,9 @@ func (s SqlAgentStore) SupervisorAgentItem(ctx context.Context, domainId, agentI
        coalesce(ts.score_optional_avg, 0.0)                                     as      score_optional_avg,
        coalesce(ts.score_required_avg, 0.0)                                     as      score_required_avg,
        coalesce(ts.score_count, 0)                                                as      score_count,
-       exists(select 1 from call_center.socket_session_view ss where ss.user_id = a.user_id and ss.pong < 65 and application_name = 'desc_track') as desc_track,
-       a.screen_control
+       exists(select 1 from call_center.socket_session_view ss where ss.user_id = a.user_id and ss.pong < :DescTrackTimeoutSec and application_name = 'desc_track') as desc_track,
+       a.screen_control,
+       cawu.deleted_at notnull                                                        as      user_deactivated
 from call_center.cc_agent a
          left join call_center.cc_team t on t.id = a.team_id
          left join flow.region r on r.id = a.region_id
@@ -1225,10 +1328,11 @@ from call_center.cc_agent a
          left join call_center.cc_agent_today_stats ts on ts.agent_id = a.id
 where a.id = :AgentId
   and a.domain_id = :DomainId`, map[string]any{
-		"DomainId": domainId,
-		"AgentId":  agentId,
-		"From":     model.GetBetweenFromTime(t),
-		"To":       model.GetBetweenToTime(t),
+		"DomainId":            domainId,
+		"AgentId":             agentId,
+		"From":                model.GetBetweenFromTime(t),
+		"To":                  model.GetBetweenToTime(t),
+		"DescTrackTimeoutSec": s.descTrackTimeoutSec,
 	})
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_agent.get_status_stats_item.app_error", err.Error(), extractCodeFromErr(err))
@@ -1260,7 +1364,7 @@ where a.user_id = :UserId and a.domain_id = :DomainId and c.channel = :Channel::
 func (s SqlAgentStore) IsAgentChannelOnline(ctx context.Context, agentId int64, channel string) (bool, model.AppError) {
 	res, err := s.GetMaster().WithContext(ctx).SelectInt(`select 1
 from call_center.cc_agent_channel c
-where c.agent_id = :AgentId and c.channel = :Channel::varchar and c.online`, map[string]interface{}{
+where c.agent_id = :AgentId and c.channel = :Channel::varchar and c.online`, map[string]any{
 		"AgentId": agentId,
 		"Channel": channel,
 	})

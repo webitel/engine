@@ -20,6 +20,14 @@ func NewSqlQuickReplyStore(sqlStore SqlStore) store.QuickReplyStore {
 	return us
 }
 
+func quickReplySearchPattern(q *string) *string {
+	if q == nil {
+		return nil
+	}
+
+	return model.NewString("%" + *q + "%")
+}
+
 func (s SqlQuickReplyStore) Create(ctx context.Context, domainId int64, reply *model.QuickReply) (*model.QuickReply, model.AppError) {
 	var resp *model.QuickReply
 
@@ -70,12 +78,12 @@ func (s SqlQuickReplyStore) Create(ctx context.Context, domainId int64, reply *m
 
 func (s SqlQuickReplyStore) GetAllPage(ctx context.Context, domainId int64, search *model.SearchQuickReply, userId int64) ([]*model.QuickReply, model.AppError) {
 	args := map[string]any{
-		"DomainId": domainId,
-		"Q":        search.GetQ(),
-		"Ids":      pq.Array(search.Ids),
-		"Name":     search.Name,
-		"UserId":   userId,
-		"Queue":    pq.Array(search.Queue),
+		"DomainId":        domainId,
+		"Q":               quickReplySearchPattern(search.GetQ()),
+		"Ids":             pq.Array(search.Ids),
+		"Name":            search.Name,
+		"UserId":          userId,
+		"Queue":           pq.Array(search.Queue),
 		"RestrictToAgent": search.RestrictToAgent,
 	}
 
@@ -84,7 +92,7 @@ func (s SqlQuickReplyStore) GetAllPage(ctx context.Context, domainId int64, sear
 		AND (:Q::varchar isnull OR t.name ILIKE :Q::varchar OR t.text ILIKE :Q::varchar)
 		AND (:Ids::int8[] isnull OR t.id = ANY(:Ids::bigint[]))
 		and (
-			:RestrictToAgent = false 
+			:RestrictToAgent = false
     		or (
 				(t.team_ids is null and t.queue_ids is null)
         		or (
@@ -99,7 +107,7 @@ func (s SqlQuickReplyStore) GetAllPage(ctx context.Context, domainId int64, sear
     		)
 		)
 	`
-	
+
 	var replies []*model.QuickReply
 	if err := s.ListQuery(ctx, &replies, search.ListRequest, where, model.QuickReply{}, args); err != nil {
 		return nil, model.NewCustomCodeError("store.sql_quick_reply.get_all.app_error", err.Error(), extractCodeFromErr(err))
@@ -108,18 +116,22 @@ func (s SqlQuickReplyStore) GetAllPage(ctx context.Context, domainId int64, sear
 }
 
 func (s SqlQuickReplyStore) GetAllPageByAgentPriority(ctx context.Context, domainId, userId int64, search *model.SearchQuickReply) ([]*model.QuickReply, model.AppError) {
-	args := map[string]any {
-			"DomainId": domainId,
-			"UserId": userId,
-			"Q": search.GetQ(),
-			"Ids": pq.Array(search.Ids),
-			"Name": search.Name,
-			"Queue": pq.Array(search.Queue),
-			"RestrictToAgent": search.RestrictToAgent,
+	args := map[string]any{
+		"DomainId":        domainId,
+		"UserId":          userId,
+		"Q":               quickReplySearchPattern(search.GetQ()),
+		"Ids":             pq.Array(search.Ids),
+		"Name":            search.Name,
+		"Queue":           pq.Array(search.Queue),
+		"RestrictToAgent": search.RestrictToAgent,
 	}
 	fields := GetFields(search.Fields, &model.QuickReply{})
 	parsedFields := strings.Join(fields, ", ")
-	
+	sort, err := sorterFor(model.QuickReply{}).SQL([]string{search.Sort})
+	if err != nil {
+		return nil, model.NewBadRequestError("sqlstore.cc_quick_reply_store.search.sort", err.Error())
+	}
+
 	query := fmt.Sprintf(`
 		with agent_info_cte as (
 			select (
@@ -134,7 +146,7 @@ func (s SqlQuickReplyStore) GetAllPageByAgentPriority(ctx context.Context, domai
 		filtered_quick_replies_cte as (
 			select
 				%s,
-				case 
+				case
 					when t.queue_ids && agent_info.queues_ids
 					then 1
 					when agent_info.team_id = any(t.team_ids)
@@ -157,10 +169,10 @@ func (s SqlQuickReplyStore) GetAllPageByAgentPriority(ctx context.Context, domai
 		select
 			%s
 		from filtered_quick_replies_cte t
-		%s
+		order by %s
 		offset %d
 		limit %d
-	`, parsedFields, parsedFields, GetOrderBy(model.QuickReply{}.EntityName(), search.Sort), search.ListRequest.GetOffset(), search.ListRequest.GetLimit())
+	`, parsedFields, parsedFields, sort, search.ListRequest.GetOffset(), search.ListRequest.GetLimit())
 
 	var quickRepliesList []*model.QuickReply
 	if _, err := s.GetReplica().WithContext(ctx).Select(&quickRepliesList, query, args); err != nil {
@@ -210,7 +222,7 @@ func (s SqlQuickReplyStore) Update(ctx context.Context, domainId int64, reply *m
 			where id = :Id and domain_id = :DomainId
 		returning *
 	)
-	
+
 	select s.id
        	, s.created_at
        	, call_center.cc_get_lookup(uc.id, coalesce(uc.name, uc.username)) as created_by
