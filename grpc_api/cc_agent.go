@@ -124,6 +124,7 @@ func (api *agent) SearchAgent(ctx context.Context, in *engine.SearchAgentRequest
 		NotTeamIds:    in.GetNotTeamId(),
 		NotSkillIds:   in.GetNotSkillId(),
 		NotUserIds:    in.GetNotUserId(),
+		SkillGroupIds: in.GetSkillGroupId(),
 	}
 
 	if in.IsSupervisor {

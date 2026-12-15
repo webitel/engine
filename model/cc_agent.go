@@ -308,6 +308,7 @@ type SearchAgent struct {
 	NotTeamIds    []uint32
 	NotSkillIds   []uint32
 	NotUserIds    []int64
+	SkillGroupIds []int64
 }
 
 type AgentUser struct {
