@@ -3,17 +3,15 @@ package model
 import "time"
 
 type SkillGroup struct {
-	Id           int64      `json:"id" db:"id"`
-	DomainId     int64      `json:"domain_id" db:"domain_id"`
-	Name         string     `json:"name" db:"name"`
-	Description  string     `json:"description" db:"description"`
-	Skills       []*Lookup  `json:"skills" db:"skills"`
-	TotalAgents  *int32     `json:"total_agents" db:"total_agents"`
-	ActiveAgents *int32     `json:"active_agents" db:"active_agents"`
-	CreatedAt    *time.Time `json:"created_at" db:"created_at"`
-	CreatedBy    *Lookup    `json:"created_by" db:"created_by"`
-	UpdatedAt    *time.Time `json:"updated_at" db:"updated_at"`
-	UpdatedBy    *Lookup    `json:"updated_by" db:"updated_by"`
+	Id          int64      `json:"id" db:"id"`
+	DomainId    int64      `json:"domain_id" db:"domain_id"`
+	Name        string     `json:"name" db:"name"`
+	Description string     `json:"description" db:"description"`
+	Skills      []*Lookup  `json:"skills" db:"skills"`
+	CreatedAt   *time.Time `json:"created_at" db:"created_at"`
+	CreatedBy   *Lookup    `json:"created_by" db:"created_by"`
+	UpdatedAt   *time.Time `json:"updated_at" db:"updated_at"`
+	UpdatedBy   *Lookup    `json:"updated_by" db:"updated_by"`
 }
 
 type SearchSkillGroup struct {
@@ -27,13 +25,13 @@ func (SkillGroup) DefaultOrder() string {
 
 func (SkillGroup) AllowFields() []string {
 	return []string{
-		"id", "domain_id", "name", "description", "skills", "active_agents", "total_agents",
+		"id", "domain_id", "name", "description", "skills",
 		"updated_at", "created_at", "created_by", "updated_by",
 	}
 }
 
 func (SkillGroup) DefaultFields() []string {
-	return []string{"id", "name", "description", "skills", "active_agents", "total_agents", "created_by", "updated_by"}
+	return []string{"id", "name", "description", "skills", "created_by", "updated_by"}
 }
 
 func (SkillGroup) EntityName() string {
@@ -99,4 +97,52 @@ type SearchAgentSkillGroup struct {
 	ListRequest
 	AgentId int64
 	Ids     []int64
+}
+
+func (SkillGroupSkill) EntityName() string {
+	return "cc_skill_in_group_view"
+}
+
+func (SkillGroupSkill) DefaultOrder() string {
+	return "skill"
+}
+
+func (SkillGroupSkill) AllowFields() []string {
+	return []string{"id", "skill", "capacity"}
+}
+
+func (SkillGroupSkill) DefaultFields() []string {
+	return []string{"id", "skill", "capacity"}
+}
+
+func (SkillGroupAgent) EntityName() string {
+	return "cc_agent_in_skill_group_view"
+}
+
+func (SkillGroupAgent) DefaultOrder() string {
+	return "agent"
+}
+
+func (SkillGroupAgent) AllowFields() []string {
+	return []string{"id", "agent", "team"}
+}
+
+func (SkillGroupAgent) DefaultFields() []string {
+	return []string{"id", "agent", "team"}
+}
+
+func (AgentSkillGroup) EntityName() string {
+	return "cc_agent_in_skill_group_view"
+}
+
+func (AgentSkillGroup) DefaultOrder() string {
+	return "skill_group"
+}
+
+func (AgentSkillGroup) AllowFields() []string {
+	return []string{"id", "skill_group", "description", "skills"}
+}
+
+func (AgentSkillGroup) DefaultFields() []string {
+	return []string{"id", "skill_group", "description", "skills"}
 }

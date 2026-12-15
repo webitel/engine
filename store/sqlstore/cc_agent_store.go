@@ -197,7 +197,7 @@ func (s SqlAgentStore) GetAllPage(ctx context.Context, domainId int64, search *m
 					from call_center.cc_queue q
 						inner join call_center.cc_agent a on a.domain_id = q.domain_id
 						inner join call_center.cc_queue_skill qs on qs.queue_id = q.id and qs.enabled
-						inner join call_center.cc_skill_in_agent sia on sia.agent_id = a.id and sia.enabled
+						inner join call_center.cc_skill_in_agent_effective sia on sia.agent_id = a.id and sia.enabled
 					where q.id = any(:QueueIds)
 						and (q.team_id isnull or a.team_id = q.team_id)
 						and qs.skill_id = sia.skill_id and sia.capacity between qs.min_capacity and qs.max_capacity
@@ -258,7 +258,7 @@ func (s SqlAgentStore) GetAllPageByGroups(ctx context.Context, domainId int64, g
 					from call_center.cc_queue q
 						inner join call_center.cc_agent a on a.domain_id = q.domain_id
 						inner join call_center.cc_queue_skill qs on qs.queue_id = q.id and qs.enabled
-						inner join call_center.cc_skill_in_agent sia on sia.agent_id = a.id and sia.enabled
+						inner join call_center.cc_skill_in_agent_effective sia on sia.agent_id = a.id and sia.enabled
 					where q.id = any(:QueueIds)
 						and (q.team_id isnull or a.team_id = q.team_id)
 						and qs.skill_id = sia.skill_id and sia.capacity between qs.min_capacity and qs.max_capacity
@@ -532,7 +532,7 @@ from (
     from (
         SELECT qs.queue_id, csia.agent_id, b, qs.skill_id
         FROM call_center.cc_queue_skill qs
-               JOIN call_center.cc_skill_in_agent csia ON csia.skill_id = qs.skill_id
+               JOIN call_center.cc_skill_in_agent_effective csia ON csia.skill_id = qs.skill_id
                 left join unnest(qs.bucket_ids) b on true
         WHERE qs.enabled
         AND csia.enabled
@@ -1030,14 +1030,14 @@ from (
              	  left join lateral (
              	    select array_agg(distinct sia.skill_id) skill_ids,
 						   jsonb_agg(distinct call_center.cc_get_lookup(cs.id, cs.name)) skills
-					from call_center.cc_skill_in_agent sia
+					from call_center.cc_skill_in_agent_effective sia
 						inner join call_center.cc_skill cs on cs.id = sia.skill_id
 					where sia.agent_id = a.id
              	  ) sa on true
                   left join lateral (
              select array_agg(distinct q.id)                          queue_ids,
                     jsonb_agg(distinct call_center.cc_get_lookup(q.id, q.name))   queues
-             from call_center.cc_skill_in_agent sia
+             from call_center.cc_skill_in_agent_effective sia
                       inner join call_center.cc_queue q on sia.agent_id = a.id and sia.enabled
                       inner join call_center.cc_queue_skill qs on qs.queue_id = q.id and qs.enabled
                       inner join call_center.cc_skill cs on sia.skill_id = cs.id

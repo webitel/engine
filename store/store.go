@@ -142,10 +142,11 @@ type SkillGroupStore interface {
 	// Agents a group is assigned to (Agents tab)
 	AgentsSearch(ctx context.Context, domainId int64, search *model.SearchSkillGroupAgent) ([]*model.SkillGroupAgent, model.AppError)
 	AgentsCreate(ctx context.Context, domainId int64, userId int64, groupIds []int64, agentIds []int64) ([]*model.SkillGroupAgent, model.AppError)
-	AgentsDelete(ctx context.Context, domainId int64, groupId int64, ids []int64, agentIds []int64) ([]*model.SkillGroupAgent, model.AppError)
+	AgentsDelete(ctx context.Context, domainId int64, groupId int64, ids []int64, agentIds []int64, aclRoles []int) ([]*model.SkillGroupAgent, model.AppError)
 
 	// Agent-centric assignment (US_02)
 	AgentGroupsSearch(ctx context.Context, domainId int64, search *model.SearchAgentSkillGroup) ([]*model.AgentSkillGroup, model.AppError)
+	AgentGroupsCreate(ctx context.Context, domainId int64, userId int64, agentId int64, groupIds []int64) ([]*model.AgentSkillGroup, model.AppError)
 	AgentGroupsDelete(ctx context.Context, domainId int64, agentId int64, ids []int64, groupIds []int64) ([]*model.AgentSkillGroup, model.AppError)
 }
 

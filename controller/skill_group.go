@@ -141,6 +141,16 @@ func (c *Controller) CreateSkillGroupAgents(ctx context.Context, session *auth_m
 			}
 		}
 	}
+	agentPermission, err := c.agentsUpdatePermission(session)
+	if err != nil {
+		return nil, err
+	}
+	if session.UseRBAC(auth_manager.PERMISSION_ACCESS_UPDATE, agentPermission) {
+		agentIds, err = c.app.AccessAgentsIds(ctx, session.Domain(0), agentIds, session.GetAclRoles(), auth_manager.PERMISSION_ACCESS_UPDATE)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return c.app.SkillGroupAgentsCreate(ctx, session.Domain(0), session.UserId, groupIds, agentIds)
 }
 
@@ -148,7 +158,15 @@ func (c *Controller) DeleteSkillGroupAgents(ctx context.Context, session *auth_m
 	if err := c.skillGroupUpdateGuard(ctx, session, groupId); err != nil {
 		return nil, err
 	}
-	return c.app.SkillGroupAgentsDelete(ctx, session.Domain(0), groupId, ids, agentIds)
+	agentPermission, err := c.agentsUpdatePermission(session)
+	if err != nil {
+		return nil, err
+	}
+	var aclRoles []int
+	if session.UseRBAC(auth_manager.PERMISSION_ACCESS_UPDATE, agentPermission) {
+		aclRoles = session.GetAclRoles()
+	}
+	return c.app.SkillGroupAgentsDelete(ctx, session.Domain(0), groupId, ids, agentIds, aclRoles)
 }
 
 func (c *Controller) SearchAgentSkillGroups(ctx context.Context, session *auth_manager.Session, search *model.SearchAgentSkillGroup) ([]*model.AgentSkillGroup, bool, model.AppError) {
@@ -166,11 +184,16 @@ func (c *Controller) CreateAgentSkillGroups(ctx context.Context, session *auth_m
 	if err := c.agentUpdateGuard(ctx, session, agentId); err != nil {
 		return nil, err
 	}
-	if _, err := c.app.SkillGroupAgentsCreate(ctx, session.Domain(0), session.UserId, groupIds, []int64{agentId}); err != nil {
-		return nil, err
+	permission := session.GetPermission(model.PermissionSkillGroup)
+	if !permission.CanRead() {
+		return nil, c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
 	}
-	list, _, err := c.app.AgentSkillGroupsSearch(ctx, session.Domain(0), &model.SearchAgentSkillGroup{AgentId: agentId})
-	return list, err
+	for _, id := range groupIds {
+		if err := c.skillGroupRecordAccess(ctx, session, id, auth_manager.PERMISSION_ACCESS_READ, permission); err != nil {
+			return nil, err
+		}
+	}
+	return c.app.AgentSkillGroupsCreate(ctx, session.Domain(0), session.UserId, agentId, groupIds)
 }
 
 func (c *Controller) DeleteAgentSkillGroups(ctx context.Context, session *auth_manager.Session, agentId int64, ids, groupIds []int64) ([]*model.AgentSkillGroup, model.AppError) {
@@ -210,6 +233,17 @@ func (c *Controller) agentRecordAccess(ctx context.Context, session *auth_manage
 		return c.app.MakeResourcePermissionError(session, agentId, permission, access)
 	}
 	return nil
+}
+
+func (c *Controller) agentsUpdatePermission(session *auth_manager.Session) (auth_manager.SessionPermission, model.AppError) {
+	permission := session.GetPermission(model.PERMISSION_SCOPE_CC_AGENT)
+	if !permission.CanRead() {
+		return permission, c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
+	}
+	if !permission.CanUpdate() {
+		return permission, c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_UPDATE)
+	}
+	return permission, nil
 }
 
 func (c *Controller) agentUpdateGuard(ctx context.Context, session *auth_manager.Session, agentId int64) model.AppError {

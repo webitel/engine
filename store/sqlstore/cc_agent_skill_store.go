@@ -22,7 +22,9 @@ func NewSqlAgentSkillStore(sqlStore SqlStore) store.AgentSkillStore {
 
 func (s SqlAgentSkillStore) Create(ctx context.Context, in *model.AgentSkill) (*model.AgentSkill, model.AppError) {
 	var out *model.AgentSkill
-	if err := s.GetMaster().WithContext(ctx).SelectOne(&out, `with tmp as (
+
+	if err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if err := tx.WithContext(ctx).SelectOne(&out, `with tmp as (
     insert into call_center.cc_skill_in_agent (skill_id, agent_id, capacity, created_at, created_by, updated_at, updated_by, enabled)
     values (:SkillId, :AgentId, :Capacity, :CreatedAt, :CreatedBy, :UpdatedAt, :UpdatedBy, :Enabled)
     returning *
@@ -35,20 +37,25 @@ from tmp
     inner join directory.wbt_user wu on a.user_id = wu.id
     left join directory.wbt_user c on c.id = tmp.created_by
     left join directory.wbt_user u on u.id = tmp.updated_by`,
-		map[string]interface{}{
-			"SkillId":   in.Skill.Id,
-			"AgentId":   in.Agent.Id,
-			"Capacity":  in.Capacity,
-			"CreatedAt": in.CreatedAt,
-			"CreatedBy": in.CreatedBy.GetSafeId(),
-			"UpdatedAt": in.UpdatedAt,
-			"UpdatedBy": in.UpdatedBy.GetSafeId(),
-			"Enabled":   in.Enabled,
-		}); err != nil {
+			map[string]interface{}{
+				"SkillId":   in.Skill.Id,
+				"AgentId":   in.Agent.Id,
+				"Capacity":  in.Capacity,
+				"CreatedAt": in.CreatedAt,
+				"CreatedBy": in.CreatedBy.GetSafeId(),
+				"UpdatedAt": in.UpdatedAt,
+				"UpdatedBy": in.UpdatedBy.GetSafeId(),
+				"Enabled":   in.Enabled,
+			}); err != nil {
+			return err
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, []int64{int64(in.Agent.Id)})
+	}); err != nil {
 		return nil, model.NewCustomCodeError("store.sql_skill_in_agent.create.app_error", fmt.Sprintf("AgentId=%v, SkillId=%v %s", in.Agent.Id, in.Skill.Id, err.Error()), extractCodeFromErr(err))
-	} else {
-		return out, nil
 	}
+
+	return out, nil
 }
 
 func (s SqlAgentSkillStore) BulkCreate(ctx context.Context, domainId, agentId int64, skills []*model.AgentSkill) ([]int64, model.AppError) {
@@ -106,6 +113,10 @@ func (s SqlAgentSkillStore) BulkCreate(ctx context.Context, domainId, agentId in
 		if err != nil {
 			goto _error
 		}
+	}
+
+	if err = refreshSkillInAgentEffective(ctx, tx, []int64{agentId}); err != nil {
+		goto _error
 	}
 
 	err = tx.Commit()
@@ -211,7 +222,9 @@ where tmp.id = :Id and tmp.agent_id = :AgentId and a.domain_id = :DomainId
 
 func (s SqlAgentSkillStore) Update(ctx context.Context, agentSkill *model.AgentSkill) (*model.AgentSkill, model.AppError) {
 	var out *model.AgentSkill
-	err := s.GetMaster().WithContext(ctx).SelectOne(&out, `with tmp as (
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if err := tx.WithContext(ctx).SelectOne(&out, `with tmp as (
     update call_center.cc_skill_in_agent s
         set updated_at = :UpdatedAt,
             updated_by = :UpdatedBy,
@@ -229,13 +242,18 @@ from tmp
     inner join directory.wbt_user wu on a.user_id = wu.id
     left join directory.wbt_user c on c.id = tmp.created_by
     left join directory.wbt_user u on u.id = tmp.updated_by`, map[string]interface{}{
-		"UpdatedAt": agentSkill.UpdatedAt,
-		"UpdatedBy": agentSkill.UpdatedBy.GetSafeId(),
-		"SkillId":   agentSkill.Skill.Id,
-		"Capacity":  agentSkill.Capacity,
-		"Id":        agentSkill.Id,
-		"AgentId":   agentSkill.Agent.Id,
-		"Enabled":   agentSkill.Enabled,
+			"UpdatedAt": agentSkill.UpdatedAt,
+			"UpdatedBy": agentSkill.UpdatedBy.GetSafeId(),
+			"SkillId":   agentSkill.Skill.Id,
+			"Capacity":  agentSkill.Capacity,
+			"Id":        agentSkill.Id,
+			"AgentId":   agentSkill.Agent.Id,
+			"Enabled":   agentSkill.Enabled,
+		}); err != nil {
+			return err
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, []int64{int64(agentSkill.Agent.Id)})
 	})
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_skill_in_agent.update.app_error", fmt.Sprintf("Id=%v, %s", agentSkill.Id, err.Error()), extractCodeFromErr(err))
@@ -246,7 +264,8 @@ from tmp
 func (s SqlAgentSkillStore) UpdateMany(ctx context.Context, domainId int64, search model.SearchAgentSkill, path model.AgentSkillPatch) ([]*model.AgentSkill, model.AppError) {
 	var res []*model.AgentSkill
 
-	_, err := s.GetMaster().WithContext(ctx).Select(&res, `with tmp as (
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if _, err := tx.WithContext(ctx).Select(&res, `with tmp as (
     update call_center.cc_skill_in_agent
         set capacity = coalesce(:Capacity, capacity),
             enabled = coalesce(:Enabled, enabled),
@@ -275,16 +294,21 @@ from tmp
     inner join directory.wbt_user wu on a.user_id = wu.id
     left join directory.wbt_user c on c.id = tmp.created_by
     left join directory.wbt_user u on u.id = tmp.updated_by`, map[string]interface{}{
-		"DomainId":  domainId,
-		"AgentIds":  pq.Array(search.AgentIds),
-		"Ids":       pq.Array(search.Ids),
-		"SkillIds":  pq.Array(search.SkillIds),
-		"Capacity":  path.Capacity,
-		"Enabled":   path.Enabled,
-		"UpdatedBy": path.UpdatedBy.GetSafeId(),
-		"UpdatedAt": path.UpdatedAt,
-		"SkillId":   path.Skill.GetSafeId(),
-		"Q": path.GetQ(),
+			"DomainId":  domainId,
+			"AgentIds":  pq.Array(search.AgentIds),
+			"Ids":       pq.Array(search.Ids),
+			"SkillIds":  pq.Array(search.SkillIds),
+			"Capacity":  path.Capacity,
+			"Enabled":   path.Enabled,
+			"UpdatedBy": path.UpdatedBy.GetSafeId(),
+			"UpdatedAt": path.UpdatedAt,
+			"SkillId":   path.Skill.GetSafeId(),
+			"Q":         path.GetQ(),
+		}); err != nil {
+			return err
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, agentSkillAgentIds(res))
 	})
 
 	if err != nil {
@@ -295,9 +319,15 @@ from tmp
 }
 
 func (s SqlAgentSkillStore) DeleteById(ctx context.Context, agentId, id int64) model.AppError {
-	if _, err := s.GetMaster().WithContext(ctx).Exec(`delete from call_center.cc_skill_in_agent a
+	if err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if _, err := tx.WithContext(ctx).Exec(`delete from call_center.cc_skill_in_agent a
 where a.id = :Id and a.agent_id = :AgentId`,
-		map[string]interface{}{"Id": id, "AgentId": agentId}); err != nil {
+			map[string]interface{}{"Id": id, "AgentId": agentId}); err != nil {
+			return err
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, []int64{agentId})
+	}); err != nil {
 		return model.NewCustomCodeError("store.sql_skill_in_agent.delete.app_error", fmt.Sprintf("Id=%v, %s", id, err.Error()), extractCodeFromErr(err))
 	}
 	return nil
@@ -305,7 +335,9 @@ where a.id = :Id and a.agent_id = :AgentId`,
 
 func (s SqlAgentSkillStore) Delete(ctx context.Context, domainId int64, search model.SearchAgentSkill) ([]*model.AgentSkill, model.AppError) {
 	var res []*model.AgentSkill
-	_, err := s.GetMaster().WithContext(ctx).Select(&res, `with tmp as (
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if _, err := tx.WithContext(ctx).Select(&res, `with tmp as (
     delete from call_center.cc_skill_in_agent
     where id in (
             select sa.id
@@ -326,10 +358,15 @@ from tmp
     inner join directory.wbt_user wu on a.user_id = wu.id
     left join directory.wbt_user c on c.id = tmp.created_by
     left join directory.wbt_user u on u.id = tmp.updated_by`, map[string]interface{}{
-		"DomainId": domainId,
-		"AgentIds": pq.Array(search.AgentIds),
-		"Ids":      pq.Array(search.Ids),
-		"SkillIds": pq.Array(search.SkillIds),
+			"DomainId": domainId,
+			"AgentIds": pq.Array(search.AgentIds),
+			"Ids":      pq.Array(search.Ids),
+			"SkillIds": pq.Array(search.SkillIds),
+		}); err != nil {
+			return err
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, agentSkillAgentIds(res))
 	})
 
 	if err != nil {
@@ -341,7 +378,9 @@ from tmp
 
 func (s SqlAgentSkillStore) CreateMany(ctx context.Context, domainId int64, in *model.AgentsSkills) ([]*model.AgentSkill, model.AppError) {
 	var items []*model.AgentSkill
-	_, err := s.GetMaster().WithContext(ctx).Select(&items, `with tmp as (
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if _, err := tx.WithContext(ctx).Select(&items, `with tmp as (
     insert into call_center.cc_skill_in_agent (skill_id, agent_id, capacity, created_at, created_by, updated_at,
                                                updated_by, enabled)
         select s as skill_id,
@@ -366,15 +405,20 @@ from tmp
     inner join directory.wbt_user wu on a.user_id = wu.id
     left join directory.wbt_user c on c.id = tmp.created_by
     left join directory.wbt_user u on u.id = tmp.updated_by`, map[string]interface{}{
-		"DomainId":  domainId,
-		"Agents":    pq.Array(in.AgentIds),
-		"Skill":     pq.Array(in.SkillIds),
-		"Capacity":  in.Capacity,
-		"Enabled":   in.Enabled,
-		"CreatedAt": in.CreatedAt,
-		"CreatedBy": in.CreatedBy.GetSafeId(),
-		"UpdatedAt": in.UpdatedAt,
-		"UpdatedBy": in.UpdatedBy.GetSafeId(),
+			"DomainId":  domainId,
+			"Agents":    pq.Array(in.AgentIds),
+			"Skill":     pq.Array(in.SkillIds),
+			"Capacity":  in.Capacity,
+			"Enabled":   in.Enabled,
+			"CreatedAt": in.CreatedAt,
+			"CreatedBy": in.CreatedBy.GetSafeId(),
+			"UpdatedAt": in.UpdatedAt,
+			"UpdatedBy": in.UpdatedBy.GetSafeId(),
+		}); err != nil {
+			return err
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, agentSkillAgentIds(items))
 	})
 
 	if err != nil {
@@ -382,4 +426,15 @@ from tmp
 	}
 
 	return items, nil
+}
+
+func agentSkillAgentIds(items []*model.AgentSkill) []int64 {
+	ids := make([]int64, 0, len(items))
+	for _, v := range items {
+		if v.Agent != nil {
+			ids = append(ids, int64(v.Agent.Id))
+		}
+	}
+
+	return ids
 }

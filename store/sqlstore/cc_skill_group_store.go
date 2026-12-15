@@ -3,9 +3,12 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
+	"github.com/go-gorp/gorp"
 	"github.com/lib/pq"
+
 	"github.com/webitel/engine/model"
 	"github.com/webitel/engine/pkg/wbt/auth_manager"
 	"github.com/webitel/engine/store"
@@ -28,7 +31,7 @@ func (s *SqlSkillGroupStore) CheckAccess(ctx context.Context, domainId, id int64
             and a.object = :Id
             and a.subject = any (:Groups::int[])
             and a.access & :Access = :Access
-        )`, map[string]interface{}{
+        )`, map[string]any{
 		"DomainId": domainId,
 		"Id":       id,
 		"Groups":   pq.Array(groups),
@@ -37,6 +40,7 @@ func (s *SqlSkillGroupStore) CheckAccess(ctx context.Context, domainId, id int64
 	if err != nil {
 		return false, model.NewInternalError("store.sql_skill_group.access.app_error", fmt.Sprintf("id=%v, domain_id=%v %v", id, domainId, err.Error()))
 	}
+
 	return res.Valid && res.Int64 == 1, nil
 }
 
@@ -48,7 +52,7 @@ func (s *SqlSkillGroupStore) NameExists(ctx context.Context, domainId int64, nam
 		  where g.domain_id = :DomainId
 		    and lower(g.name) = lower(:Name)
 		    and g.id != :ExcludeId
-		)`, map[string]interface{}{
+		)`, map[string]any{
 		"DomainId":  domainId,
 		"Name":      name,
 		"ExcludeId": excludeId,
@@ -56,16 +60,18 @@ func (s *SqlSkillGroupStore) NameExists(ctx context.Context, domainId int64, nam
 	if err != nil {
 		return false, model.NewInternalError("store.sql_skill_group.name_exists.app_error", err.Error())
 	}
+
 	return res.Valid && res.Int64 == 1, nil
 }
 
 func (s *SqlSkillGroupStore) Create(ctx context.Context, group *model.SkillGroup) (*model.SkillGroup, model.AppError) {
 	var id int64
+
 	err := s.GetMaster().WithContext(ctx).SelectOne(&id, `insert into call_center.cc_skill_group (name, domain_id, description,
                                           created_at, created_by, updated_at, updated_by)
         values (:Name, :DomainId, :Description, :CreatedAt, :CreatedBy, :UpdatedAt, :UpdatedBy)
         returning id`,
-		map[string]interface{}{
+		map[string]any{
 			"Name":        group.Name,
 			"DomainId":    group.DomainId,
 			"Description": group.Description,
@@ -78,15 +84,20 @@ func (s *SqlSkillGroupStore) Create(ctx context.Context, group *model.SkillGroup
 		return nil, model.NewInternalError("store.sql_skill_group.save.app_error", fmt.Sprintf("name=%v, %v", group.Name, err.Error()))
 	}
 
-	return s.Get(ctx, group.DomainId, id)
+	return s.get(ctx, s.GetMaster(), group.DomainId, id)
 }
 
-func (s *SqlSkillGroupStore) Get(ctx context.Context, domainId int64, id int64) (*model.SkillGroup, model.AppError) {
+func (s *SqlSkillGroupStore) Get(ctx context.Context, domainId, id int64) (*model.SkillGroup, model.AppError) {
+	return s.get(ctx, s.GetReplica(), domainId, id)
+}
+
+func (s *SqlSkillGroupStore) get(ctx context.Context, db *gorp.DbMap, domainId, id int64) (*model.SkillGroup, model.AppError) {
 	var group *model.SkillGroup
-	err := s.GetReplica().WithContext(ctx).SelectOne(&group, `select id, domain_id, name, description, skills, active_agents, total_agents,
+
+	err := db.WithContext(ctx).SelectOne(&group, `select id, domain_id, name, description, skills,
        created_at, created_by, updated_at, updated_by
 from call_center.cc_skill_group_view
-where id = :Id and domain_id = :DomainId`, map[string]interface{}{
+where id = :Id and domain_id = :DomainId`, map[string]any{
 		"Id":       id,
 		"DomainId": domainId,
 	})
@@ -94,15 +105,17 @@ where id = :Id and domain_id = :DomainId`, map[string]interface{}{
 		if err == sql.ErrNoRows {
 			return nil, model.NewNotFoundError("store.sql_skill_group.get.app_error", fmt.Sprintf("Id=%v, %s", id, err.Error()))
 		}
+
 		return nil, model.NewInternalError("store.sql_skill_group.get.app_error", fmt.Sprintf("Id=%v, %s", id, err.Error()))
 	}
+
 	return group, nil
 }
 
 func (s *SqlSkillGroupStore) GetAllPage(ctx context.Context, domainId int64, search *model.SearchSkillGroup) ([]*model.SkillGroup, model.AppError) {
 	var groups []*model.SkillGroup
 
-	f := map[string]interface{}{
+	f := map[string]any{
 		"DomainId": domainId,
 		"Ids":      pq.Array(search.Ids),
 		"Q":        search.GetQ(),
@@ -116,13 +129,14 @@ func (s *SqlSkillGroupStore) GetAllPage(ctx context.Context, domainId int64, sea
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.get_all.app_error", err.Error())
 	}
+
 	return groups, nil
 }
 
 func (s *SqlSkillGroupStore) GetAllPageByGroups(ctx context.Context, domainId int64, groups []int, search *model.SearchSkillGroup) ([]*model.SkillGroup, model.AppError) {
 	var list []*model.SkillGroup
 
-	f := map[string]interface{}{
+	f := map[string]any{
 		"DomainId": domainId,
 		"Ids":      pq.Array(search.Ids),
 		"Q":        search.GetQ(),
@@ -142,6 +156,7 @@ func (s *SqlSkillGroupStore) GetAllPageByGroups(ctx context.Context, domainId in
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.get_all.app_error", err.Error())
 	}
+
 	return list, nil
 }
 
@@ -151,7 +166,7 @@ func (s *SqlSkillGroupStore) Update(ctx context.Context, group *model.SkillGroup
             description = :Description,
             updated_at = :UpdatedAt,
             updated_by = :UpdatedBy
-        where id = :Id and domain_id = :DomainId`, map[string]interface{}{
+        where id = :Id and domain_id = :DomainId`, map[string]any{
 		"Id":          group.Id,
 		"Name":        group.Name,
 		"Description": group.Description,
@@ -162,51 +177,53 @@ func (s *SqlSkillGroupStore) Update(ctx context.Context, group *model.SkillGroup
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.update.app_error", fmt.Sprintf("Id=%v, %s", group.Id, err.Error()))
 	}
-	return s.Get(ctx, group.DomainId, group.Id)
+
+	return s.get(ctx, s.GetMaster(), group.DomainId, group.Id)
 }
 
-func (s *SqlSkillGroupStore) Delete(ctx context.Context, domainId int64, id int64) model.AppError {
-	agentIds, appErr := s.groupAgentIds(ctx, id)
-	if appErr != nil {
-		return appErr
-	}
+func (s *SqlSkillGroupStore) Delete(ctx context.Context, domainId, id int64) model.AppError {
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		agentIds, err := groupAgentIds(ctx, tx, domainId, id)
+		if err != nil {
+			return err
+		}
 
-	if _, err := s.GetMaster().WithContext(ctx).Exec(`delete from call_center.cc_skill_group c where c.id=:Id and c.domain_id = :DomainId`,
-		map[string]interface{}{"Id": id, "DomainId": domainId}); err != nil {
+		if _, err = tx.WithContext(ctx).Exec(`delete from call_center.cc_skill_group c where c.id=:Id and c.domain_id = :DomainId`,
+			map[string]any{"Id": id, "DomainId": domainId}); err != nil {
+			return err
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, agentIds)
+	})
+	if err != nil {
 		return model.NewInternalError("store.sql_skill_group.delete.app_error", fmt.Sprintf("Id=%v, %s", id, err.Error()))
 	}
 
-	return s.reconcileAgents(ctx, agentIds)
+	return nil
 }
 
 func (s *SqlSkillGroupStore) SkillsSearch(ctx context.Context, domainId int64, search *model.SearchSkillGroupSkill) ([]*model.SkillGroupSkill, model.AppError) {
 	var list []*model.SkillGroupSkill
-	_, err := s.GetReplica().WithContext(ctx).Select(&list, `select sig.id,
-       call_center.cc_get_lookup(cs.id::bigint, cs.name) as skill,
-       sig.capacity
-from call_center.cc_skill_in_group sig
-    join call_center.cc_skill cs on cs.id = sig.skill_id
-    join call_center.cc_skill_group g on g.id = sig.skill_group_id
-where sig.skill_group_id = :GroupId
-  and g.domain_id = :DomainId
-  and (:Ids::int8[] isnull or sig.id = any(:Ids))
-  and (:Q::varchar isnull or cs.name ilike :Q::varchar)
-order by cs.name
-limit :Limit offset :Offset`, map[string]interface{}{
-		"GroupId":  search.SkillGroupId,
-		"DomainId": domainId,
-		"Ids":      pq.Array(search.Ids),
-		"Q":        search.GetQ(),
-		"Limit":    search.GetLimit(),
-		"Offset":   search.GetOffset(),
-	})
+
+	err := s.ListQuery(ctx, &list, search.ListRequest,
+		`skill_group_id = :GroupId
+				and domain_id = :DomainId
+				and (:Ids::int8[] isnull or id = any(:Ids))
+				and (:Q::varchar isnull or skill_name ilike :Q::varchar)`,
+		model.SkillGroupSkill{}, map[string]any{
+			"GroupId":  search.SkillGroupId,
+			"DomainId": domainId,
+			"Ids":      pq.Array(search.Ids),
+			"Q":        search.GetQ(),
+		})
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.skills.search.app_error", err.Error())
 	}
+
 	return list, nil
 }
 
-func (s *SqlSkillGroupStore) SkillsCreate(ctx context.Context, domainId int64, userId int64, groupId int64, skills []*model.SkillGroupSkill) ([]*model.SkillGroupSkill, model.AppError) {
+func (s *SqlSkillGroupStore) SkillsCreate(ctx context.Context, domainId, userId, groupId int64, skills []*model.SkillGroupSkill) ([]*model.SkillGroupSkill, model.AppError) {
 	skillIds := make([]int64, 0, len(skills))
 	capacities := make([]int64, 0, len(skills))
 
@@ -216,7 +233,9 @@ func (s *SqlSkillGroupStore) SkillsCreate(ctx context.Context, domainId int64, u
 	}
 
 	var list []*model.SkillGroupSkill
-	_, err := s.GetMaster().WithContext(ctx).Select(&list, `with ins as (
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if _, err := tx.WithContext(ctx).Select(&list, `with ins as (
     insert into call_center.cc_skill_in_group (skill_group_id, skill_id, capacity, created_by, updated_by)
         select :GroupId, x.skill_id, x.capacity, :UserId, :UserId
         from unnest(:SkillIds::int[], :Capacities::int[]) as x(skill_id, capacity)
@@ -228,130 +247,120 @@ func (s *SqlSkillGroupStore) SkillsCreate(ctx context.Context, domainId int64, u
         returning id, skill_id, capacity)
 select ins.id, call_center.cc_get_lookup(cs.id::bigint, cs.name) as skill, ins.capacity
 from ins
-         join call_center.cc_skill cs on cs.id = ins.skill_id`, map[string]interface{}{
-		"GroupId":    groupId,
-		"DomainId":   domainId,
-		"UserId":     userId,
-		"SkillIds":   pq.Array(skillIds),
-		"Capacities": pq.Array(capacities),
+         join call_center.cc_skill cs on cs.id = ins.skill_id`, map[string]any{
+			"GroupId":    groupId,
+			"DomainId":   domainId,
+			"UserId":     userId,
+			"SkillIds":   pq.Array(skillIds),
+			"Capacities": pq.Array(capacities),
+		}); err != nil {
+			return err
+		}
+
+		return refreshGroupAgents(ctx, tx, domainId, groupId)
 	})
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.skills.create.app_error", err.Error())
 	}
 
-	if appErr := s.reconcileGroup(ctx, groupId); appErr != nil {
-		return nil, appErr
-	}
 	return list, nil
 }
 
-func (s *SqlSkillGroupStore) SkillUpdate(ctx context.Context, domainId int64, userId int64, groupId int64, skill *model.SkillGroupSkill) (*model.SkillGroupSkill, model.AppError) {
+func (s *SqlSkillGroupStore) SkillUpdate(ctx context.Context, domainId, userId, groupId int64, skill *model.SkillGroupSkill) (*model.SkillGroupSkill, model.AppError) {
 	var out *model.SkillGroupSkill
-	err := s.GetMaster().WithContext(ctx).SelectOne(&out, `with upd as (
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if err := tx.WithContext(ctx).SelectOne(&out, `with upd as (
     update call_center.cc_skill_in_group sig
         set capacity = :Capacity, updated_by = :UserId, updated_at = now()
         from call_center.cc_skill_group g
         where sig.id = :Id and sig.skill_group_id = :GroupId and g.id = sig.skill_group_id and g.domain_id = :DomainId
         returning sig.id, sig.skill_id, sig.capacity)
 select upd.id, call_center.cc_get_lookup(cs.id::bigint, cs.name) as skill, upd.capacity
-from upd join call_center.cc_skill cs on cs.id = upd.skill_id`, map[string]interface{}{
-		"Id":       skill.Id,
-		"GroupId":  groupId,
-		"DomainId": domainId,
-		"UserId":   userId,
-		"Capacity": safeCapacity(skill.Capacity),
+from upd join call_center.cc_skill cs on cs.id = upd.skill_id`, map[string]any{
+			"Id":       skill.Id,
+			"GroupId":  groupId,
+			"DomainId": domainId,
+			"UserId":   userId,
+			"Capacity": safeCapacity(skill.Capacity),
+		}); err != nil {
+			return err
+		}
+
+		return refreshGroupAgents(ctx, tx, domainId, groupId)
 	})
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, model.NewNotFoundError("store.sql_skill_group.skills.update.not_found", fmt.Sprintf("Id=%v", skill.Id))
 		}
+
 		return nil, model.NewInternalError("store.sql_skill_group.skills.update.app_error", err.Error())
 	}
 
-	if appErr := s.reconcileGroup(ctx, groupId); appErr != nil {
-		return nil, appErr
-	}
 	return out, nil
 }
 
-func (s *SqlSkillGroupStore) SkillsDelete(ctx context.Context, domainId int64, groupId int64, ids []int64, skillIds []int64) ([]*model.SkillGroupSkill, model.AppError) {
+func (s *SqlSkillGroupStore) SkillsDelete(ctx context.Context, domainId, groupId int64, ids, skillIds []int64) ([]*model.SkillGroupSkill, model.AppError) {
 	var list []*model.SkillGroupSkill
-	_, err := s.GetMaster().WithContext(ctx).Select(&list, `with del as (
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if _, err := tx.WithContext(ctx).Select(&list, `with del as (
     delete from call_center.cc_skill_in_group sig
         using call_center.cc_skill_group g
         where sig.skill_group_id = :GroupId and g.id = sig.skill_group_id and g.domain_id = :DomainId
             and ((:Ids::int8[] notnull and sig.id = any(:Ids)) or (:SkillIds::int[] notnull and sig.skill_id = any(:SkillIds)))
         returning sig.id, sig.skill_id, sig.capacity)
 select del.id, call_center.cc_get_lookup(cs.id::bigint, cs.name) as skill, del.capacity
-from del join call_center.cc_skill cs on cs.id = del.skill_id`, map[string]interface{}{
-		"GroupId":  groupId,
-		"DomainId": domainId,
-		"Ids":      pq.Array(ids),
-		"SkillIds": pq.Array(skillIds),
+from del join call_center.cc_skill cs on cs.id = del.skill_id`, map[string]any{
+			"GroupId":  groupId,
+			"DomainId": domainId,
+			"Ids":      pq.Array(ids),
+			"SkillIds": pq.Array(skillIds),
+		}); err != nil {
+			return err
+		}
+
+		return refreshGroupAgents(ctx, tx, domainId, groupId)
 	})
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.skills.delete.app_error", err.Error())
 	}
 
-	if appErr := s.reconcileGroup(ctx, groupId); appErr != nil {
-		return nil, appErr
-	}
 	return list, nil
 }
 
 func (s *SqlSkillGroupStore) AgentsSearch(ctx context.Context, domainId int64, search *model.SearchSkillGroupAgent) ([]*model.SkillGroupAgent, model.AppError) {
 	var list []*model.SkillGroupAgent
-	_, err := s.GetReplica().WithContext(ctx).Select(&list, `select aig.id,
-       call_center.cc_get_lookup(a.id::bigint, coalesce(u.name, u.username)::varchar) as agent,
-       call_center.cc_get_lookup(t.id, t.name) as team
-from call_center.cc_agent_in_skill_group aig
-    join call_center.cc_agent a on a.id = aig.agent_id
-    left join call_center.cc_team t on t.id = a.team_id
-    left join directory.wbt_user u on u.id = a.user_id
-where aig.skill_group_id = :GroupId
-  and a.domain_id = :DomainId
-  and (:Ids::int8[] isnull or aig.id = any(:Ids))
-  and (:AgentIds::int8[] isnull or aig.agent_id = any(:AgentIds))
-  and (:Q::varchar isnull or coalesce(u.name, u.username) ilike :Q::varchar)
-order by agent ->> 'name'
-limit :Limit offset :Offset`, map[string]interface{}{
-		"GroupId":  search.SkillGroupId,
-		"DomainId": domainId,
-		"Ids":      pq.Array(search.Ids),
-		"AgentIds": pq.Array(search.AgentIds),
-		"Q":        search.GetQ(),
-		"Limit":    search.GetLimit(),
-		"Offset":   search.GetOffset(),
-	})
+
+	err := s.ListQuery(ctx, &list, search.ListRequest,
+		`skill_group_id = :GroupId
+				and domain_id = :DomainId
+				and (:Ids::int8[] isnull or id = any(:Ids))
+				and (:AgentIds::int8[] isnull or agent_id = any(:AgentIds))
+				and (:Q::varchar isnull or agent_name ilike :Q::varchar)`,
+		model.SkillGroupAgent{}, map[string]any{
+			"GroupId":  search.SkillGroupId,
+			"DomainId": domainId,
+			"Ids":      pq.Array(search.Ids),
+			"AgentIds": pq.Array(search.AgentIds),
+			"Q":        search.GetQ(),
+		})
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.agents.search.app_error", err.Error())
 	}
+
 	return list, nil
 }
 
-func (s *SqlSkillGroupStore) AgentsCreate(ctx context.Context, domainId int64, userId int64, groupIds []int64, agentIds []int64) ([]*model.SkillGroupAgent, model.AppError) {
-	_, err := s.GetMaster().WithContext(ctx).Exec(`insert into call_center.cc_agent_in_skill_group (skill_group_id, agent_id, created_by, updated_by)
-        select g.id, a.id, :UserId, :UserId
-        from unnest(:GroupIds::int8[]) as gg(id)
-                 join call_center.cc_skill_group g on g.id = gg.id and g.domain_id = :DomainId
-                 join unnest(:AgentIds::int8[]) as aa(id) on true
-                 join call_center.cc_agent a on a.id = aa.id and a.domain_id = :DomainId
-        on conflict (skill_group_id, agent_id) do nothing`, map[string]interface{}{
-		"UserId":   userId,
-		"DomainId": domainId,
-		"GroupIds": pq.Array(groupIds),
-		"AgentIds": pq.Array(agentIds),
-	})
-	if err != nil {
-		return nil, model.NewInternalError("store.sql_skill_group.agents.create.app_error", err.Error())
-	}
-
-	if appErr := s.reconcileAgents(ctx, agentIds); appErr != nil {
-		return nil, appErr
-	}
-
+func (s *SqlSkillGroupStore) AgentsCreate(ctx context.Context, domainId, userId int64, groupIds, agentIds []int64) ([]*model.SkillGroupAgent, model.AppError) {
 	var list []*model.SkillGroupAgent
-	_, err = s.GetReplica().WithContext(ctx).Select(&list, `select distinct on (a.id) aig.id,
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if err := insertAgents(ctx, tx, domainId, userId, groupIds, agentIds); err != nil {
+			return err
+		}
+
+		_, err := tx.WithContext(ctx).Select(&list, `select distinct on (a.id) aig.id,
        call_center.cc_get_lookup(a.id::bigint, coalesce(u.name, u.username)::varchar) as agent,
        call_center.cc_get_lookup(t.id, t.name) as team
 from call_center.cc_agent_in_skill_group aig
@@ -360,24 +369,55 @@ from call_center.cc_agent_in_skill_group aig
     left join directory.wbt_user u on u.id = a.user_id
 where aig.skill_group_id = any(:GroupIds::int8[])
   and a.domain_id = :DomainId
-  and aig.agent_id = any(:AgentIds::int8[])`, map[string]interface{}{
-		"DomainId": domainId,
-		"GroupIds": pq.Array(groupIds),
-		"AgentIds": pq.Array(agentIds),
+  and aig.agent_id = any(:AgentIds::int8[])`, map[string]any{
+			"DomainId": domainId,
+			"GroupIds": pq.Array(groupIds),
+			"AgentIds": pq.Array(agentIds),
+		})
+
+		return err
 	})
 	if err != nil {
-		return nil, model.NewInternalError("store.sql_skill_group.agents.create.list.app_error", err.Error())
+		return nil, model.NewInternalError("store.sql_skill_group.agents.create.app_error", err.Error())
 	}
+
 	return list, nil
 }
 
-func (s *SqlSkillGroupStore) AgentsDelete(ctx context.Context, domainId int64, groupId int64, ids []int64, agentIds []int64) ([]*model.SkillGroupAgent, model.AppError) {
+func insertAgents(ctx context.Context, tx *gorp.Transaction, domainId, userId int64, groupIds, agentIds []int64) error {
+	if _, err := tx.WithContext(ctx).Exec(`insert into call_center.cc_agent_in_skill_group (skill_group_id, agent_id, created_by, updated_by)
+        select g.id, a.id, :UserId, :UserId
+        from unnest(:GroupIds::int8[]) as gg(id)
+                 join call_center.cc_skill_group g on g.id = gg.id and g.domain_id = :DomainId
+                 join unnest(:AgentIds::int8[]) as aa(id) on true
+                 join call_center.cc_agent a on a.id = aa.id and a.domain_id = :DomainId
+        on conflict (skill_group_id, agent_id) do nothing`, map[string]any{
+		"UserId":   userId,
+		"DomainId": domainId,
+		"GroupIds": pq.Array(groupIds),
+		"AgentIds": pq.Array(agentIds),
+	}); err != nil {
+		return err
+	}
+
+	return refreshSkillInAgentEffective(ctx, tx, agentIds)
+}
+
+func (s *SqlSkillGroupStore) AgentsDelete(ctx context.Context, domainId, groupId int64, ids, agentIds []int64, aclRoles []int) ([]*model.SkillGroupAgent, model.AppError) {
 	var list []*model.SkillGroupAgent
-	_, err := s.GetMaster().WithContext(ctx).Select(&list, `with del as (
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if _, err := tx.WithContext(ctx).Select(&list, `with del as (
     delete from call_center.cc_agent_in_skill_group aig
         using call_center.cc_agent a
         where aig.skill_group_id = :GroupId and a.id = aig.agent_id and a.domain_id = :DomainId
             and ((:Ids::int8[] notnull and aig.id = any(:Ids)) or (:AgentIds::int8[] notnull and aig.agent_id = any(:AgentIds)))
+            and (:AclRoles::int[] isnull or exists(select 1
+                                                   from call_center.cc_agent_acl acl
+                                                   where acl.dc = a.domain_id
+                                                     and acl.object = a.id
+                                                     and acl.subject = any(:AclRoles::int[])
+                                                     and acl.access & :Access = :Access))
         returning aig.id, aig.agent_id)
 select del.id,
        call_center.cc_get_lookup(a.id::bigint, coalesce(u.name, u.username)::varchar) as agent,
@@ -385,61 +425,87 @@ select del.id,
 from del
          join call_center.cc_agent a on a.id = del.agent_id
          left join call_center.cc_team t on t.id = a.team_id
-         left join directory.wbt_user u on u.id = a.user_id`, map[string]interface{}{
-		"GroupId":  groupId,
-		"DomainId": domainId,
-		"Ids":      pq.Array(ids),
-		"AgentIds": pq.Array(agentIds),
+         left join directory.wbt_user u on u.id = a.user_id`, map[string]any{
+			"GroupId":  groupId,
+			"DomainId": domainId,
+			"Ids":      pq.Array(ids),
+			"AgentIds": pq.Array(agentIds),
+			"AclRoles": pq.Array(aclRoles),
+			"Access":   auth_manager.PERMISSION_ACCESS_UPDATE.Value(),
+		}); err != nil {
+			return err
+		}
+
+		removed := make([]int64, 0, len(list))
+		for _, a := range list {
+			if a.Agent != nil {
+				removed = append(removed, int64(a.Agent.Id))
+			}
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, removed)
 	})
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.agents.delete.app_error", err.Error())
 	}
 
-	removed := make([]int64, 0, len(list))
-	for _, a := range list {
-		if a.Agent != nil {
-			removed = append(removed, int64(a.Agent.Id))
-		}
-	}
-	if appErr := s.reconcileAgents(ctx, removed); appErr != nil {
-		return nil, appErr
-	}
 	return list, nil
 }
 
 func (s *SqlSkillGroupStore) AgentGroupsSearch(ctx context.Context, domainId int64, search *model.SearchAgentSkillGroup) ([]*model.AgentSkillGroup, model.AppError) {
 	var list []*model.AgentSkillGroup
-	_, err := s.GetReplica().WithContext(ctx).Select(&list, `select aig.id,
-       call_center.cc_get_lookup(g.id, g.name) as skill_group,
-       g.description,
-       coalesce((select jsonb_agg(call_center.cc_get_lookup(cs.id::bigint, cs.name) order by cs.name)
-                 from call_center.cc_skill_in_group sig
-                          join call_center.cc_skill cs on cs.id = sig.skill_id
-                 where sig.skill_group_id = g.id), '[]'::jsonb) as skills
-from call_center.cc_agent_in_skill_group aig
-    join call_center.cc_skill_group g on g.id = aig.skill_group_id
-where aig.agent_id = :AgentId
-  and g.domain_id = :DomainId
-  and (:Ids::int8[] isnull or aig.id = any(:Ids))
-  and (:Q::varchar isnull or (g.name ilike :Q::varchar or g.description ilike :Q::varchar))
-order by g.name
-limit :Limit offset :Offset`, map[string]interface{}{
-		"AgentId":  search.AgentId,
-		"DomainId": domainId,
-		"Ids":      pq.Array(search.Ids),
-		"Q":        search.GetQ(),
-		"Limit":    search.GetLimit(),
-		"Offset":   search.GetOffset(),
-	})
+
+	err := s.ListQuery(ctx, &list, search.ListRequest,
+		`agent_id = :AgentId
+				and domain_id = :DomainId
+				and (:Ids::int8[] isnull or id = any(:Ids))
+				and (:Q::varchar isnull or (skill_group_name ilike :Q::varchar or description ilike :Q::varchar))`,
+		model.AgentSkillGroup{}, map[string]any{
+			"AgentId":  search.AgentId,
+			"DomainId": domainId,
+			"Ids":      pq.Array(search.Ids),
+			"Q":        search.GetQ(),
+		})
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.agent_groups.search.app_error", err.Error())
 	}
+
 	return list, nil
 }
 
-func (s *SqlSkillGroupStore) AgentGroupsDelete(ctx context.Context, domainId int64, agentId int64, ids []int64, groupIds []int64) ([]*model.AgentSkillGroup, model.AppError) {
+func (s *SqlSkillGroupStore) AgentGroupsCreate(ctx context.Context, domainId, userId, agentId int64, groupIds []int64) ([]*model.AgentSkillGroup, model.AppError) {
 	var list []*model.AgentSkillGroup
-	_, err := s.GetMaster().WithContext(ctx).Select(&list, `with del as (
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if err := insertAgents(ctx, tx, domainId, userId, groupIds, []int64{agentId}); err != nil {
+			return err
+		}
+
+		_, err := tx.WithContext(ctx).Select(&list, `select id, skill_group, description, skills
+from call_center.cc_agent_in_skill_group_view
+where agent_id = :AgentId
+  and domain_id = :DomainId
+  and skill_group_id = any(:GroupIds::int8[])
+order by skill_group_name`, map[string]any{
+			"AgentId":  agentId,
+			"DomainId": domainId,
+			"GroupIds": pq.Array(groupIds),
+		})
+
+		return err
+	})
+	if err != nil {
+		return nil, model.NewInternalError("store.sql_skill_group.agent_groups.create.app_error", err.Error())
+	}
+
+	return list, nil
+}
+
+func (s *SqlSkillGroupStore) AgentGroupsDelete(ctx context.Context, domainId, agentId int64, ids, groupIds []int64) ([]*model.AgentSkillGroup, model.AppError) {
+	var list []*model.AgentSkillGroup
+
+	err := inMasterTx(s.GetMaster(), func(tx *gorp.Transaction) error {
+		if _, err := tx.WithContext(ctx).Select(&list, `with del as (
     delete from call_center.cc_agent_in_skill_group aig
         using call_center.cc_agent a
         where aig.agent_id = :AgentId and a.id = aig.agent_id and a.domain_id = :DomainId
@@ -450,59 +516,49 @@ select del.id, call_center.cc_get_lookup(g.id, g.name) as skill_group, g.descrip
                  from call_center.cc_skill_in_group sig
                           join call_center.cc_skill cs on cs.id = sig.skill_id
                  where sig.skill_group_id = g.id), '[]'::jsonb) as skills
-from del join call_center.cc_skill_group g on g.id = del.skill_group_id`, map[string]interface{}{
-		"AgentId":  agentId,
-		"DomainId": domainId,
-		"Ids":      pq.Array(ids),
-		"GroupIds": pq.Array(groupIds),
+from del join call_center.cc_skill_group g on g.id = del.skill_group_id`, map[string]any{
+			"AgentId":  agentId,
+			"DomainId": domainId,
+			"Ids":      pq.Array(ids),
+			"GroupIds": pq.Array(groupIds),
+		}); err != nil {
+			return err
+		}
+
+		return refreshSkillInAgentEffective(ctx, tx, []int64{agentId})
 	})
 	if err != nil {
 		return nil, model.NewInternalError("store.sql_skill_group.agent_groups.delete.app_error", err.Error())
 	}
 
-	if appErr := s.reconcileAgents(ctx, []int64{agentId}); appErr != nil {
-		return nil, appErr
-	}
 	return list, nil
 }
 
-func (s *SqlSkillGroupStore) groupAgentIds(ctx context.Context, groupId int64) ([]int64, model.AppError) {
+func groupAgentIds(ctx context.Context, ex gorp.SqlExecutor, domainId, groupId int64) ([]int64, error) {
 	var ids []int64
-	_, err := s.GetReplica().WithContext(ctx).Select(&ids,
-		`select agent_id from call_center.cc_agent_in_skill_group where skill_group_id = :GroupId`,
-		map[string]interface{}{"GroupId": groupId})
-	if err != nil {
-		return nil, model.NewInternalError("store.sql_skill_group.group_agents.app_error", err.Error())
-	}
-	return ids, nil
+
+	_, err := ex.WithContext(ctx).Select(&ids, `select aig.agent_id
+from call_center.cc_agent_in_skill_group aig
+    join call_center.cc_skill_group g on g.id = aig.skill_group_id
+where g.id = :GroupId
+  and g.domain_id = :DomainId`, map[string]any{"GroupId": groupId, "DomainId": domainId})
+
+	return ids, err
 }
 
-func (s *SqlSkillGroupStore) reconcileAgents(ctx context.Context, agentIds []int64) model.AppError {
-	if len(agentIds) == 0 {
-		return nil
-	}
-	_, err := s.GetMaster().WithContext(ctx).Exec(
-		`select call_center.cc_skill_group_reconcile_agent(a::int) from unnest(:AgentIds::int8[]) a`,
-		map[string]interface{}{"AgentIds": pq.Array(agentIds)})
+func refreshGroupAgents(ctx context.Context, ex gorp.SqlExecutor, domainId, groupId int64) error {
+	agentIds, err := groupAgentIds(ctx, ex, domainId, groupId)
 	if err != nil {
-		return model.NewInternalError("store.sql_skill_group.reconcile_agent.app_error", err.Error())
+		return err
 	}
-	return nil
-}
 
-func (s *SqlSkillGroupStore) reconcileGroup(ctx context.Context, groupId int64) model.AppError {
-	_, err := s.GetMaster().WithContext(ctx).Exec(
-		`select call_center.cc_skill_group_reconcile_group(:GroupId)`,
-		map[string]interface{}{"GroupId": groupId})
-	if err != nil {
-		return model.NewInternalError("store.sql_skill_group.reconcile_group.app_error", err.Error())
-	}
-	return nil
+	return refreshSkillInAgentEffective(ctx, ex, agentIds)
 }
 
 func safeCapacity(c *int) int {
 	if c == nil {
 		return 0
 	}
+
 	return *c
 }

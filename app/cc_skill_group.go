@@ -118,8 +118,8 @@ func (app *App) SkillGroupAgentsCreate(ctx context.Context, domainId, userId int
 	return app.Store.SkillGroup().AgentsCreate(ctx, domainId, userId, groupIds, agentIds)
 }
 
-func (app *App) SkillGroupAgentsDelete(ctx context.Context, domainId, groupId int64, ids, agentIds []int64) ([]*model.SkillGroupAgent, model.AppError) {
-	return app.Store.SkillGroup().AgentsDelete(ctx, domainId, groupId, ids, agentIds)
+func (app *App) SkillGroupAgentsDelete(ctx context.Context, domainId, groupId int64, ids, agentIds []int64, aclRoles []int) ([]*model.SkillGroupAgent, model.AppError) {
+	return app.Store.SkillGroup().AgentsDelete(ctx, domainId, groupId, ids, agentIds, aclRoles)
 }
 
 func (app *App) AgentSkillGroupsSearch(ctx context.Context, domainId int64, search *model.SearchAgentSkillGroup) ([]*model.AgentSkillGroup, bool, model.AppError) {
@@ -129,6 +129,10 @@ func (app *App) AgentSkillGroupsSearch(ctx context.Context, domainId int64, sear
 	}
 	search.RemoveLastElemIfNeed(&list)
 	return list, search.EndOfList(), nil
+}
+
+func (app *App) AgentSkillGroupsCreate(ctx context.Context, domainId, userId, agentId int64, groupIds []int64) ([]*model.AgentSkillGroup, model.AppError) {
+	return app.Store.SkillGroup().AgentGroupsCreate(ctx, domainId, userId, agentId, groupIds)
 }
 
 func (app *App) AgentSkillGroupsDelete(ctx context.Context, domainId, agentId int64, ids, groupIds []int64) ([]*model.AgentSkillGroup, model.AppError) {

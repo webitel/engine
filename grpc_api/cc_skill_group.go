@@ -303,7 +303,7 @@ func (api *skillGroup) DeleteAgentSkillGroup(ctx context.Context, in *engine.Del
 }
 
 func transformSkillGroup(src *model.SkillGroup) *engine.SkillGroup {
-	res := &engine.SkillGroup{
+	return &engine.SkillGroup{
 		Id:          src.Id,
 		DomainId:    src.DomainId,
 		Name:        src.Name,
@@ -314,13 +314,6 @@ func transformSkillGroup(src *model.SkillGroup) *engine.SkillGroup {
 		CreatedAt:   model.TimeToInt64(src.CreatedAt),
 		UpdatedAt:   model.TimeToInt64(src.UpdatedAt),
 	}
-	if src.TotalAgents != nil {
-		res.TotalAgents = *src.TotalAgents
-	}
-	if src.ActiveAgents != nil {
-		res.ActiveAgents = *src.ActiveAgents
-	}
-	return res
 }
 
 func transformSkillGroupSkillItem(src *model.SkillGroupSkill) *engine.SkillGroupSkillItem {
