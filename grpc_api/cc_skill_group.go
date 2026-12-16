@@ -145,7 +145,7 @@ func (api *skillGroup) CreateSkillGroupSkill(ctx context.Context, in *engine.Cre
 	for _, v := range in.Items {
 		skills = append(skills, &model.SkillGroupSkill{
 			Skill:    &model.Lookup{Id: int(v.GetSkill().GetId())},
-			Capacity: capacityToInt(v.GetCapacity()),
+			Capacity: capacityToInt32(v.GetCapacity()),
 		})
 	}
 
@@ -165,7 +165,7 @@ func (api *skillGroup) UpdateSkillGroupSkill(ctx context.Context, in *engine.Upd
 	item, err := api.ctrl.UpdateSkillGroupSkill(ctx, session, in.SkillGroupId, &model.SkillGroupSkill{
 		Id:       in.Id,
 		Skill:    &model.Lookup{Id: int(in.GetSkill().GetId())},
-		Capacity: capacityToInt(in.GetCapacity()),
+		Capacity: capacityToInt32(in.GetCapacity()),
 	})
 	if err != nil {
 		return nil, err
@@ -322,7 +322,7 @@ func transformSkillGroupSkillItem(src *model.SkillGroupSkill) *engine.SkillGroup
 		Skill: GetProtoLookup(src.Skill),
 	}
 	if src.Capacity != nil {
-		res.Capacity = &wrappers.Int32Value{Value: int32(*src.Capacity)}
+		res.Capacity = &wrappers.Int32Value{Value: *src.Capacity}
 	}
 	return res
 }
@@ -368,9 +368,10 @@ func transformAgentSkillGroupItems(list []*model.AgentSkillGroup) []*engine.Agen
 	return items
 }
 
-func capacityToInt(v *wrappers.Int32Value) *int {
+func capacityToInt32(v *wrappers.Int32Value) *int32 {
 	if v == nil {
 		return nil
 	}
-	return model.NewInt(int(v.GetValue()))
+
+	return model.NewInt32(v.GetValue())
 }

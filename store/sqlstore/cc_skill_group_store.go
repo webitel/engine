@@ -555,7 +555,7 @@ func refreshGroupAgents(ctx context.Context, ex gorp.SqlExecutor, domainId, grou
 	return refreshSkillInAgentEffective(ctx, ex, agentIds)
 }
 
-func safeCapacity(c *int) int {
+func safeCapacity(c *int32) int32 {
 	if c == nil {
 		return 0
 	}

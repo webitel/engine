@@ -48,7 +48,7 @@ func (s SkillGroup) IsValid() AppError {
 type SkillGroupSkill struct {
 	Id        int64   `json:"id" db:"id"`
 	Skill     *Lookup `json:"skill" db:"skill"`
-	Capacity  *int    `json:"capacity" db:"capacity"`
+	Capacity  *int32  `json:"capacity" db:"capacity"`
 	CreatedAt int64   `json:"created_at" db:"created_at"`
 	CreatedBy *Lookup `json:"created_by" db:"created_by"`
 	UpdatedAt int64   `json:"updated_at" db:"updated_at"`

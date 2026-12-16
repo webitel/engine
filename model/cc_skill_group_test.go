@@ -32,13 +32,13 @@ func TestSkillGroupSkillIsValid(t *testing.T) {
 		item    SkillGroupSkill
 		wantErr bool
 	}{
-		{name: "valid", item: SkillGroupSkill{Skill: skill, Capacity: NewInt(10)}, wantErr: false},
-		{name: "min capacity", item: SkillGroupSkill{Skill: skill, Capacity: NewInt(0)}, wantErr: false},
-		{name: "max capacity", item: SkillGroupSkill{Skill: skill, Capacity: NewInt(100)}, wantErr: false},
-		{name: "no skill", item: SkillGroupSkill{Skill: &Lookup{}, Capacity: NewInt(10)}, wantErr: true},
+		{name: "valid", item: SkillGroupSkill{Skill: skill, Capacity: NewInt32(10)}, wantErr: false},
+		{name: "min capacity", item: SkillGroupSkill{Skill: skill, Capacity: NewInt32(0)}, wantErr: false},
+		{name: "max capacity", item: SkillGroupSkill{Skill: skill, Capacity: NewInt32(100)}, wantErr: false},
+		{name: "no skill", item: SkillGroupSkill{Skill: &Lookup{}, Capacity: NewInt32(10)}, wantErr: true},
 		{name: "nil capacity", item: SkillGroupSkill{Skill: skill, Capacity: nil}, wantErr: true},
-		{name: "capacity below range", item: SkillGroupSkill{Skill: skill, Capacity: NewInt(-1)}, wantErr: true},
-		{name: "capacity above range", item: SkillGroupSkill{Skill: skill, Capacity: NewInt(101)}, wantErr: true},
+		{name: "capacity below range", item: SkillGroupSkill{Skill: skill, Capacity: NewInt32(-1)}, wantErr: true},
+		{name: "capacity above range", item: SkillGroupSkill{Skill: skill, Capacity: NewInt32(101)}, wantErr: true},
 	}
 
 	for _, tc := range tests {
