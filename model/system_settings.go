@@ -54,6 +54,7 @@ const (
 	SysNameAutoDeletionPeriod                = "auto_deletion_period"
 	SysNameMaxLoginAttempts                  = "max_login_attempts"
 	SysNameBlockLoginTime                    = "block_login_time"
+	SysNameAutoGenerateExtensionNumber       = "auto_generate_extension_number"
 	SysNameNotificationDisplayTimeout        = "notification_display_timeout"
 )
 
@@ -127,7 +128,8 @@ func (s *SystemSetting) IsValid() AppError {
 	case SysNameMemberInsertChunkSize, SysNameSearchNumberLength,
 		SysNamePeriodToPlaybackRecord, SysNamePushNotificationTimeout, SysNameScreenshotInterval,
 		SysNamePasswordExpiryDays, SysNamePasswordMinLength, SysNamePasswordWarningDays,
-		SysNameMaxLoginAttempts, SysNameBlockLoginTime, SysNameNotificationDisplayTimeout:
+		SysNameMaxLoginAttempts, SysNameBlockLoginTime, SysNameNotificationDisplayTimeout,
+		SysNameAutoGenerateExtensionNumber:
 		value := SysValue(s.Value)
 		i := value.Int()
 

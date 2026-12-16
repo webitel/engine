@@ -29,6 +29,7 @@ var allSystemSettings = []string{
 	model.SysNameDefaultWorkspaceTab, model.SysNameBlockAllMemberNumbers, model.SysNameLoginOptions, model.SysNameDefaultMembersFilter, model.SysNameSelfAssignedCallSoundNotification,
 	model.SysNameRecordAllCalls, model.SysNameAutoDeactivationPeriod, model.SysNameAutoDeletionPeriod,
 	model.SysNameMaxLoginAttempts, model.SysNameBlockLoginTime, model.SysNameNotificationDisplayTimeout,
+	model.SysNameAutoGenerateExtensionNumber,
 }
 
 func NewSqlSystemSettingsStore(sqlStore SqlStore) store.SystemSettingsStore {
