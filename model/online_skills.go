@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"strings"
 	"time"
+
+	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 )
 
 const StandartOnlineSkill string = "Standart Online"
@@ -102,7 +104,17 @@ func (s OnlineSkills) DefaultFields() []string {
 	return []string{"id", "name"}
 }
 func (s OnlineSkills) EntityName() string   { return "cc_online_skills_list" }
-func (s OnlineSkills) DefaultOrder() string { return "is_system desc, name asc" }
+func (s OnlineSkills) DefaultOrder() string { return "default" }
+func (s OnlineSkills) SortExprs() map[string]order.ExprFunc {
+	return map[string]order.ExprFunc{
+		"default": func(d order.Direction) order.Clauses {
+			return order.Clauses{
+				{Expr: "is_system", Dir: order.Desc},
+				{Expr: "name", Dir: d},
+			}
+		},
+	}
+}
 
 func (s *OnlineSkills) Validate() AppError {
 	if s == nil {
