@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/webitel/engine/gen/engine"
 	"github.com/webitel/engine/model"
 )
 
@@ -44,5 +45,44 @@ func TestTransformAgent_ExtraChatCount(t *testing.T) {
 				t.Errorf("got %s, want it to contain %s", data, tc.want)
 			}
 		})
+	}
+}
+
+func TestCreateAgentEmailDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		input       string
+		base, extra uint32
+	}{
+		{input: `{}`, base: 1},
+		{input: `{"email_count":0}`},
+		{input: `{"email_count":3}`, base: 3},
+		{input: `{"email_count":0,"extra_email_count":2}`, extra: 2},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			var in engine.CreateAgentRequest
+			if err := protojson.Unmarshal([]byte(tc.input), &in); err != nil {
+				t.Fatal(err)
+			}
+			if base := createAgentEmailCount(in.EmailCount); *base != tc.base || in.GetExtraEmailCount() != tc.extra {
+				t.Fatalf("Email limits = %d/%d, want %d/%d", *base, in.GetExtraEmailCount(), tc.base, tc.extra)
+			}
+		})
+	}
+}
+
+func TestTransformAgentEmailLimits(t *testing.T) {
+	for _, count := range []uint32{0, 3} {
+		res := transformAgent(&model.Agent{EmailCount: model.NewUint32(2), ExtraEmailCount: model.NewUint32(count)})
+		data, err := protojson.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded engine.Agent
+		if err := protojson.Unmarshal(data, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if decoded.GetEmailCount() != 2 || decoded.GetExtraEmailCount() != count {
+			t.Fatalf("response Email limits = %d/%d, want 2/%d", decoded.GetEmailCount(), decoded.GetExtraEmailCount(), count)
+		}
 	}
 }

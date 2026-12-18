@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
@@ -14,6 +15,9 @@ const (
 	AgentStatusOffline = "offline"
 	AgentStatusPause   = "pause"
 )
+
+// AgentDefaultEmailCount is the base Email limit of a new agent created without one.
+const AgentDefaultEmailCount uint32 = 1
 
 type AgentChannel struct {
 	Channel     string  `json:"channel"`
@@ -41,6 +45,8 @@ type Agent struct {
 	AllowChannels         StringArray    `json:"allow_channels" db:"allow_channels"`
 	ChatCount             uint32         `json:"chat_count" db:"chat_count"`
 	ExtraChatCount        uint32         `json:"extra_chat_count" db:"extra_chat_count"`
+	EmailCount            *uint32        `json:"email_count" db:"email_count"`
+	ExtraEmailCount       *uint32        `json:"extra_email_count" db:"extra_email_count"`
 	Supervisor            []*Lookup      `json:"supervisor" db:"supervisor"`
 	Team                  *Lookup        `json:"team" db:"team"`
 	Region                *Lookup        `json:"region" db:"region"`
@@ -66,6 +72,8 @@ type AgentPatch struct {
 	GreetingMedia    *Lookup
 	ChatCount        *uint32
 	ExtraChatCount   *uint32
+	EmailCount       *uint32
+	ExtraEmailCount  *uint32
 	Supervisor       []*Lookup
 	Team             *Lookup
 	Region           *Lookup
@@ -200,6 +208,13 @@ func (a *Agent) Patch(patch *AgentPatch) {
 		a.ExtraChatCount = *patch.ExtraChatCount
 	}
 
+	if patch.EmailCount != nil {
+		a.EmailCount = NewUint32(*patch.EmailCount)
+	}
+	if patch.ExtraEmailCount != nil {
+		a.ExtraEmailCount = NewUint32(*patch.ExtraEmailCount)
+	}
+
 	if patch.Supervisor != nil {
 		a.Supervisor = patch.Supervisor
 	}
@@ -240,13 +255,15 @@ func (a Agent) SortExprs() map[string]order.ExprFunc {
 func (a Agent) AllowFields() []string {
 	return []string{"id", "status", "name", "channel", "description", "status_duration", "last_status_change", "status_type",
 		"progressive_count", "user", "greeting_media", "allow_channels", "chat_count", "extra_chat_count", "supervisor", "team", "region",
-		"auditor", "is_supervisor", "skills", "extension", "task_count", "screen_control", "allow_set_screen_control", "user_presence_status", "user_deactivated"}
+		"auditor", "is_supervisor", "skills", "extension", "task_count", "screen_control", "allow_set_screen_control", "user_presence_status", "user_deactivated",
+		"email_count", "extra_email_count"}
 }
 
 func (a Agent) DefaultFields() []string {
 	return []string{"id", "status", "name", "channel", "description", "status_duration", "last_status_change",
 		"progressive_count", "user", "greeting_media", "allow_channels", "chat_count", "extra_chat_count", "supervisor", "team", "region",
-		"auditor", "is_supervisor", "extension", "status_type", "user_deactivated"}
+		"auditor", "is_supervisor", "extension", "status_type", "user_deactivated",
+		"email_count", "extra_email_count"}
 }
 
 func (a Agent) EntityName() string {
@@ -431,6 +448,13 @@ func (a *Agent) IsValid() AppError {
 	}
 	if a.ChatCount < 1 {
 		return NewBadRequestError("model.Agent.valid.ChatCount", "The chat count should be more or equal 1")
+	}
+	// Email limits are smallint; 0 disables only that slot type.
+	if a.EmailCount != nil && *a.EmailCount > math.MaxInt16 {
+		return NewBadRequestError("model.Agent.valid.EmailCount", fmt.Sprintf("The email count should be less or equal %d", math.MaxInt16))
+	}
+	if a.ExtraEmailCount != nil && *a.ExtraEmailCount > math.MaxInt16 {
+		return NewBadRequestError("model.Agent.valid.ExtraEmailCount", fmt.Sprintf("The extra email count should be less or equal %d", math.MaxInt16))
 	}
 
 	if a.ProgressiveCount != nil && *a.ProgressiveCount < 1 {
