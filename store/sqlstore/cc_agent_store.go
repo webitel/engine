@@ -617,7 +617,7 @@ var agentStateHistorySort = order.New(order.Columns(map[string]string{
 }), order.WithDefaults(order.Field{Name: "joined_at", Dir: order.Desc}))
 
 func (s SqlAgentStore) HistoryState(ctx context.Context, domainId int64, search *model.SearchAgentState) ([]*model.AgentState, model.AppError) {
-	order, err := agentStateHistorySort.SQL([]string{search.Sort})
+	order, err := orderSQL(agentStateHistorySort, search.Sort, search.SortOrder)
 	if err != nil {
 		return nil, model.NewBadRequestError("sqlstore.cc_agent_store.history_state.sort", err.Error())
 	}
@@ -1001,7 +1001,7 @@ func (s SqlAgentStore) StatusStatistic(ctx context.Context, domainId, supervisor
 		searchOperator = ILikeComparisonOperator
 	}
 
-	sort, err := agentStatusSort.SQL([]string{search.Sort})
+	sort, err := orderSQL(agentStatusSort, search.Sort, search.SortOrder)
 	if err != nil {
 		return nil, model.NewBadRequestError("sqlstore.cc_agent_store.status_statistics.sort", err.Error())
 	}

@@ -370,6 +370,63 @@ func TestBuild_Schema(t *testing.T) {
 	}
 }
 
+func TestBuild_SortOrder(t *testing.T) {
+	tests := []struct {
+		name string
+		req  model.ListRequest
+		def  string
+		want string
+	}{
+		{
+			name: "asc",
+			req:  model.ListRequest{Sort: "+name", SortOrder: []string{"b", "a"}},
+			want: `array_position(array['b','a']::text[], (case when not call_center.cc_is_lookup('cc_queue', 'name') then "name" end)::text) ASC NULLS LAST, ` + lookupSQL("ASC"),
+		},
+		{
+			name: "desc",
+			req:  model.ListRequest{Sort: "-name", SortOrder: []string{"b", "a"}},
+			want: `array_position(array['b','a']::text[], (case when not call_center.cc_is_lookup('cc_queue', 'name') then "name" end)::text) DESC NULLS LAST, ` + lookupSQL("DESC"),
+		},
+		{
+			name: "quotes values",
+			req:  model.ListRequest{Sort: "+name", SortOrder: []string{"a'); drop table x; --"}},
+			want: `array_position(array['a''); drop table x; --']::text[], (case when not call_center.cc_is_lookup('cc_queue', 'name') then "name" end)::text) ASC NULLS LAST, ` + lookupSQL("ASC"),
+		},
+		{
+			name: "ignored for default order",
+			req:  model.ListRequest{SortOrder: []string{"b", "a"}},
+			def:  "+name",
+			want: lookupSQL("ASC"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q, err := Build(&tt.req, "call_center", "true", testEntity{defaultOrder: tt.def}, map[string]any{})
+			mustNoErr(t, err)
+
+			want := `select "id", "name" from "call_center"."cc_queue" as t where true order by ` + tt.want + ` offset :Offset limit :Limit`
+			mustEqual(t, norm(q), norm(want))
+		})
+	}
+}
+
+func TestOrderSQL_SortExpr(t *testing.T) {
+	s := order.New(order.Columns(map[string]string{"state": "t.state"}), order.WithDefaults(order.Field{Name: "state", Dir: order.Desc}))
+
+	got, err := orderSQL(s, "-state", []string{"active", "idle"})
+	mustNoErr(t, err)
+	mustEqual(t, got, `array_position(array['active','idle']::text[], (t.state)::text) DESC NULLS LAST, t.state DESC`)
+
+	got, err = orderSQL(s, "", []string{"active", "idle"})
+	mustNoErr(t, err)
+	mustEqual(t, got, `t.state DESC`)
+
+	if _, err = orderSQL(s, "unknown", []string{"a"}); !IsSortError(err) {
+		t.Fatalf("want sort error, got %v", err)
+	}
+}
+
 func allEntities() []Entity {
 	return []Entity{
 		model.AgentCallStatistics{},

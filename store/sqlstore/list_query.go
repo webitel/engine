@@ -106,11 +106,37 @@ func lookupClauses(table string, f order.Field) order.Clauses {
 	}
 }
 
+func orderSQL(s *order.Sorter, sort string, sortOrder []string) (string, error) {
+	clauses, err := s.Resolve([]string{sort})
+	if err != nil {
+		return "", err
+	}
+
+	if strings.TrimSpace(sort) == "" || len(sortOrder) == 0 || len(clauses) == 0 {
+		return clauses.SQL(), nil
+	}
+
+	values := make([]string, 0, len(sortOrder))
+	for _, v := range sortOrder {
+		values = append(values, QuoteLiteral(v))
+	}
+
+	return fmt.Sprintf(
+		"array_position(array[%s]::text[], (%s)::text) %s NULLS LAST, %s",
+		strings.Join(values, ","), clauses[0].Expr, clauses[0].Dir, clauses.SQL(),
+	), nil
+}
+
 // TODO filter
 func Build(req *model.ListRequest, schema string, where string, e Entity, args map[string]any) (string, error) {
 	s := GetFields(req.Fields, e)
 
-	orderBy, err := sorterFor(e).SQL([]string{cmp.Or(req.Sort, e.DefaultOrder())})
+	sortOrder := req.SortOrder
+	if req.Sort == "" {
+		sortOrder = nil
+	}
+
+	orderBy, err := orderSQL(sorterFor(e), cmp.Or(req.Sort, e.DefaultOrder()), sortOrder)
 	if err != nil {
 		return "", err
 	}

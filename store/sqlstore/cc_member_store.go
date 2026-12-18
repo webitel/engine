@@ -186,7 +186,9 @@ var memberSort = order.New(order.Columns(map[string]string{
 	"skill":          "m.skill_id",
 }), order.WithDefaults(order.Field{Name: "created_at", Dir: order.Desc}))
 
-func getMemberSortClause(sort string) (string, error) { return memberSort.SQL([]string{sort}) }
+func getMemberSortClause(sort string, sortOrder []string) (string, error) {
+	return orderSQL(memberSort, sort, sortOrder)
+}
 
 // memberSearchFilters is the shared WHERE of SearchMembers and GetMaxCommunicationsCount, so both see the same rows.
 const memberSearchFilters = `m.domain_id = :Domain::int8
@@ -222,7 +224,7 @@ const memberSearchFilters = `m.domain_id = :Domain::int8
 func (s SqlMemberStore) SearchMembers(ctx context.Context, domainId int64, search *model.SearchMemberRequest) ([]*model.Member, model.AppError) {
 	var members []*model.Member
 
-	order, err := getMemberSortClause(model.MemberDeprecatedField(search.Sort))
+	order, err := getMemberSortClause(model.MemberDeprecatedField(search.Sort), search.SortOrder)
 	if err != nil {
 		return nil, model.NewCustomCodeError("sqlstore.cc_member_store.search_members.sort", err.Error(), http.StatusBadRequest)
 	}
