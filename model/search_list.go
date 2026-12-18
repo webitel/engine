@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,6 +23,12 @@ type ListRequest struct {
 
 	Fields []string
 	Sort   string
+}
+
+const totalField = "total"
+
+func (r *ListRequest) HasTotalRequest() bool {
+	return slices.Contains(r.Fields, totalField)
 }
 
 type FilterBetweenProvider interface {

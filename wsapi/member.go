@@ -243,7 +243,7 @@ func (api *API) memberDirect(ctx context.Context, conn *app.WebConn, req *model.
 	return res, nil
 }
 
-func (api *API) offlineMembers(ctx context.Context, conn *app.WebConn, req *model.WebSocketRequest) (map[string]interface{}, model.AppError) {
+func (api *API) offlineMembers(ctx context.Context, conn *app.WebConn, req *model.WebSocketRequest) (map[string]any, model.AppError) {
 	agentID, ok := req.Get("agent_id").(float64)
 	if !ok {
 		return nil, NewInvalidWebSocketParamError(req.Action, "agent_id")
@@ -253,18 +253,21 @@ func (api *API) offlineMembers(ctx context.Context, conn *app.WebConn, req *mode
 	size, _ := req.Get("per_page").(float64)
 	q, _ := req.Get("q").(string)
 	sort, _ := req.Get("sort").(string)
+	fields := model.ArrayFromInterface(req.Get("fields"))
 
-	list, end, err := api.ctrl.ListOfflineQueueForAgent(ctx, conn.GetSession(), &model.SearchOfflineQueueMembers{
+	search := &model.SearchOfflineQueueMembers{
 		ListRequest: model.ListRequest{
 			Q:        q,
 			Page:     int(page),
 			PerPage:  int(size),
 			DomainId: conn.DomainId,
 			Sort:     sort,
+			Fields:   fields,
 		},
 		AgentId: int(agentID),
-	})
+	}
 
+	list, end, cnt, err := api.ctrl.ListOfflineQueueForAgent(ctx, conn.GetSession(), search)
 	if err != nil {
 		return nil, err
 	}
@@ -272,6 +275,10 @@ func (api *API) offlineMembers(ctx context.Context, conn *app.WebConn, req *mode
 	res := map[string]any{
 		"items": list,
 		"next":  !end,
+	}
+
+	if search.HasTotalRequest() {
+		res["total"] = cnt
 	}
 
 	return res, nil
