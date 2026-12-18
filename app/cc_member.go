@@ -3,11 +3,11 @@ package app
 import (
 	"context"
 	"net/http"
-	"sync"
 
 	"github.com/webitel/engine/gen/cc"
 	"github.com/webitel/engine/model"
 	"github.com/webitel/wlog"
+	"golang.org/x/sync/errgroup"
 )
 
 func (app *App) resolveCommunicationTypeChannels(
@@ -366,50 +366,42 @@ func (app *App) ListOfflineQueueForAgent(
 	domainID int64,
 	search *model.SearchOfflineQueueMembers,
 ) ([]*model.OfflineMember, bool, int64, model.AppError) {
-	cancelCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
 	var (
-		appErr    model.AppError
-		once      sync.Once
-		wg        sync.WaitGroup
-		list      []*model.OfflineMember
-		cnt       int64
-		failFirst = func(firstErr model.AppError) {
-			once.Do(func() {
-				appErr = firstErr
-
-				cancel()
-			})
-		}
+		list  []*model.OfflineMember
+		total int64
 	)
 
-	wg.Go(func() {
-		l, rerr := app.Store.Member().ListOfflineQueueForAgent(cancelCtx, domainID, search)
-		if rerr != nil {
-			failFirst(rerr)
-
-			return
+	eg, egCtx := errgroup.WithContext(ctx)
+	eg.Go(func() error {
+		l, err := app.Store.Member().ListOfflineQueueForAgent(egCtx, domainID, search)
+		if err != nil {
+			return err
 		}
 
 		list = l
+
+		return nil
 	})
 
-	wg.Go(func() {
-		c, rerr := app.Store.Member().CountOfflineQueueForAgent(cancelCtx, domainID, search)
-		if rerr != nil {
-			failFirst(rerr)
+	if search.HasTotalRequest() {
+		eg.Go(func() error {
+			cnt, err := app.Store.Member().CountOfflineQueueForAgent(egCtx, domainID, search)
+			if err != nil {
+				return err
+			}
 
-			return
+			total = cnt
+
+			return nil
+		})
+	}
+
+	if err := eg.Wait(); err != nil {
+		if appErr, ok := err.(model.AppError); ok {
+			return nil, false, 0, appErr
 		}
 
-		cnt = c
-	})
-
-	wg.Wait()
-
-	if appErr != nil {
-		return nil, false, 0, appErr
+		return nil, false, 0, model.NewCustomCodeError("app.cc_member.list_offline_queue_for_agent.app_error", err.Error(), http.StatusInternalServerError)
 	}
 
 	search.RemoveLastElemIfNeed(&list)
@@ -420,7 +412,7 @@ func (app *App) ListOfflineQueueForAgent(
 		}
 	}
 
-	return list, search.EndOfList(), cnt, nil
+	return list, search.EndOfList(), total, nil
 }
 
 func (app *App) ReportingAttempt(
