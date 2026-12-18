@@ -55,6 +55,7 @@ const (
 	SysNameMaxLoginAttempts                  = "max_login_attempts"
 	SysNameBlockLoginTime                    = "block_login_time"
 	SysNameNotificationDisplayTimeout        = "notification_display_timeout"
+	SysNameOpenNewInteractionCard            = "open_new_interaction_card"
 )
 
 const (
@@ -68,6 +69,13 @@ type SystemSetting struct {
 	Id    int32           `json:"id" db:"id"`
 	Name  string          `json:"name" db:"name"`
 	Value json.RawMessage `json:"value" db:"value"`
+}
+
+var availableInteractionCardTypes = map[string]struct{}{
+	"call":  {},
+	"chat":  {},
+	"task":  {},
+	"email": {},
 }
 
 var availableDefaultMembersFilterOptions = map[string]struct{}{
@@ -115,6 +123,27 @@ func validateDefaultMembersFilter(filter string) AppError {
 			"model.system_settings.validate_default_members_filter",
 			`default_members_filter can be only one of next values: "this day", "this week", "this month"`,
 		)
+	}
+
+	return nil
+}
+
+func validateOpenNewInteractionCard(value json.RawMessage) AppError {
+	var types []string
+	if err := json.Unmarshal(value, &types); err != nil || len(types) == 0 {
+		return NewBadRequestError(
+			"model.SystemSetting.open_new_interaction_card.invalid.value",
+			`value is not properly formed required: non-empty array of "call", "chat", "task", "email"`,
+		)
+	}
+
+	for _, t := range types {
+		if _, ok := availableInteractionCardTypes[t]; !ok {
+			return NewBadRequestError(
+				"model.SystemSetting.open_new_interaction_card.invalid.value",
+				fmt.Sprintf(`%q is not allowed, use "call", "chat", "task" or "email"`, t),
+			)
+		}
 	}
 
 	return nil
@@ -210,6 +239,8 @@ func (s *SystemSetting) IsValid() AppError {
 		if err != nil {
 			return NewBadRequestError("model.SystemSetting.password_categories.invalid.value", `value is not properly formed required: [{"category":"string"}]`)
 		}
+	case SysNameOpenNewInteractionCard:
+		return validateOpenNewInteractionCard(s.Value)
 	default:
 		return NewBadRequestError("model.SystemSetting.invalid_value", fmt.Sprintf("%s is not allowed", s.Name))
 	}
@@ -237,6 +268,7 @@ var liveSystemSettings = map[string]struct{}{
 	SysNameExpandContactTabs:                 {},
 	SysNameDefaultWorkspaceTab:               {},
 	SysNameScreenshotInterval:                {},
+	SysNameOpenNewInteractionCard:            {},
 }
 
 func IsSensitiveSystemSetting(name string) bool {
