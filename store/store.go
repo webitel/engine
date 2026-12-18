@@ -259,6 +259,7 @@ type RoutingSchemaStore interface {
 	Delete(ctx context.Context, domainId, id int64) model.AppError
 
 	ListTags(ctx context.Context, domainId int64, search *model.SearchRoutingSchemaTag) ([]*model.RoutingSchemaTag, model.AppError)
+	SearchModules(ctx context.Context, domainId int64, search *model.SearchRoutingSchemaModule) ([]*model.RoutingSchemaModuleListItem, model.AppError)
 }
 
 type RoutingOutboundCallStore interface {
