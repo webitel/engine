@@ -549,7 +549,7 @@ with queues  as  (
                      inner join call_center.cc_agent a on a.team_id = t.id
             where t.admin_ids && array[x.agent_id]
             ) a on true
-                 inner join call_center.cc_skill_in_agent sa on sa.agent_id = a.id
+                 inner join call_center.cc_skill_in_agent_effective sa on sa.agent_id = a.id
                  inner join call_center.cc_queue_skill qs
                             on qs.skill_id = sa.skill_id and sa.capacity between qs.min_capacity and qs.max_capacity
 			 where sa.enabled and qs.enabled
@@ -588,7 +588,7 @@ with queues  as  (
                                                                                 when q.type in (6) then 'chat' else 'task' end
 			inner join call_center.cc_agent_channel ac_call on ac_call.agent_id = a.id and ac_call.channel::text = 'call'
             inner join call_center.cc_queue_skill qs on qs.queue_id = q.id and qs.enabled
-            inner join call_center.cc_skill_in_agent sia on sia.agent_id = a.id and sia.enabled
+            inner join call_center.cc_skill_in_agent_effective sia on sia.agent_id = a.id and sia.enabled
             left join call_center.cc_online_skills sp on sp.id = a.status_id and a.status::text = 'online'::text
             left join call_center.cc_skills_in_online_skills spp on spp.online_skill_id = a.status_id and spp.skill_id = sia.skill_id and a.status::text = 'online'::text
         where (q.team_id isnull or a.team_id = q.team_id) and qs.skill_id = sia.skill_id and sia.capacity between qs.min_capacity and qs.max_capacity

@@ -323,6 +323,7 @@ type SearchAgent struct {
 	NotSkillIds     []uint32
 	NotUserIds      []int64
 	UserDeactivated *bool
+	SkillGroupIds   []int64
 }
 
 type AgentUser struct {

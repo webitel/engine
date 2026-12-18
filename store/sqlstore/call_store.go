@@ -182,7 +182,7 @@ func (s SqlCallStore) GetActiveByGroups(ctx context.Context, domainId, userSuper
                      inner join call_center.cc_agent a on a.team_id = t.id
             where t.admin_ids && array [x.agent_id]
             ) a on true
-                 inner join call_center.cc_skill_in_agent sa on sa.agent_id = a.id
+                 inner join call_center.cc_skill_in_agent_effective sa on sa.agent_id = a.id
                  inner join call_center.cc_queue_skill qs
                             on qs.skill_id = sa.skill_id and sa.capacity between qs.min_capacity and qs.max_capacity
         where sa.enabled
