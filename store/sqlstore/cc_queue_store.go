@@ -200,13 +200,15 @@ func (s SqlQueueStore) GetAllPage(ctx context.Context, domainId int64, search *m
 	var queues []*model.Queue
 
 	f := map[string]any{
-		"DomainId": domainId,
-		"Ids":      pq.Array(search.Ids),
-		"Q":        search.GetQ(),
-		"Types":    pq.Array(search.Types),
-		"TeamIds":  pq.Array(search.TeamIds),
-		"Tags":     pq.Array(search.Tags),
-		"Enabled":  search.Enabled,
+		"DomainId":         domainId,
+		"Ids":              pq.Array(search.Ids),
+		"Q":                search.GetQ(),
+		"Types":            pq.Array(search.Types),
+		"TeamIds":          pq.Array(search.TeamIds),
+		"Tags":             pq.Array(search.Tags),
+		"Enabled":          search.Enabled,
+		"ResourceIds":      pq.Array(search.ResourceIds),
+		"ResourceGroupIds": pq.Array(search.ResourceGroupIds),
 	}
 
 	err := s.ListQueryMaster(ctx, &queues, search.ListRequest,
@@ -216,6 +218,15 @@ func (s SqlQueueStore) GetAllPage(ctx context.Context, domainId int64, search *m
 			and ( :TeamIds::int[] isnull or "team_id" = any(:TeamIds) )
 			and (:Tags::varchar[] isnull or tags && :Tags::varchar[])
 			and (:Enabled::bool isnull or enabled)
+			and (:ResourceGroupIds::int8[] isnull or exists(select 1
+				from call_center.cc_queue_resource qr
+					join call_center.cc_outbound_resource_group g on g.id = qr.resource_group_id and g.domain_id = t.domain_id
+				where qr.queue_id = t.id and qr.resource_group_id = any(:ResourceGroupIds::int8[])))
+			and (:ResourceIds::int8[] isnull or exists(select 1
+				from call_center.cc_queue_resource qr
+					join call_center.cc_outbound_resource_group g on g.id = qr.resource_group_id and g.domain_id = t.domain_id
+					join call_center.cc_outbound_resource_in_group rig on rig.group_id = qr.resource_group_id
+				where qr.queue_id = t.id and rig.resource_id = any(:ResourceIds::int8[])))
 			and (:Q::varchar isnull or (name ilike :Q::varchar or description ilike :Q::varchar ) ))`,
 		model.Queue{}, f)
 	if err != nil {
@@ -229,15 +240,17 @@ func (s SqlQueueStore) GetAllPageByGroups(ctx context.Context, domainId int64, g
 	var queues []*model.Queue
 
 	f := map[string]any{
-		"Groups":   pq.Array(groups),
-		"Access":   auth_manager.PERMISSION_ACCESS_READ.Value(),
-		"DomainId": domainId,
-		"Ids":      pq.Array(search.Ids),
-		"Q":        search.GetQ(),
-		"Types":    pq.Array(search.Types),
-		"TeamIds":  pq.Array(search.TeamIds),
-		"Tags":     pq.Array(search.Tags),
-		"Enabled":  search.Enabled,
+		"Groups":           pq.Array(groups),
+		"Access":           auth_manager.PERMISSION_ACCESS_READ.Value(),
+		"DomainId":         domainId,
+		"Ids":              pq.Array(search.Ids),
+		"Q":                search.GetQ(),
+		"Types":            pq.Array(search.Types),
+		"TeamIds":          pq.Array(search.TeamIds),
+		"Tags":             pq.Array(search.Tags),
+		"Enabled":          search.Enabled,
+		"ResourceIds":      pq.Array(search.ResourceIds),
+		"ResourceGroupIds": pq.Array(search.ResourceGroupIds),
 	}
 
 	err := s.ListQueryMaster(ctx, &queues, search.ListRequest,
@@ -251,6 +264,15 @@ func (s SqlQueueStore) GetAllPageByGroups(ctx context.Context, domainId int64, g
 			and ( :TeamIds::int[] isnull or "team_id" = any(:TeamIds) )
 			and (:Tags::varchar[] isnull or tags && :Tags::varchar[])
 			and (:Enabled::bool isnull or enabled)
+			and (:ResourceGroupIds::int8[] isnull or exists(select 1
+				from call_center.cc_queue_resource qr
+					join call_center.cc_outbound_resource_group g on g.id = qr.resource_group_id and g.domain_id = t.domain_id
+				where qr.queue_id = t.id and qr.resource_group_id = any(:ResourceGroupIds::int8[])))
+			and (:ResourceIds::int8[] isnull or exists(select 1
+				from call_center.cc_queue_resource qr
+					join call_center.cc_outbound_resource_group g on g.id = qr.resource_group_id and g.domain_id = t.domain_id
+					join call_center.cc_outbound_resource_in_group rig on rig.group_id = qr.resource_group_id
+				where qr.queue_id = t.id and rig.resource_id = any(:ResourceIds::int8[])))
 			and (:Q::varchar isnull or (name ilike :Q::varchar or description ilike :Q::varchar ) ))`,
 		model.Queue{}, f)
 	if err != nil {

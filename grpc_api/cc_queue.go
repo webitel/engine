@@ -95,10 +95,12 @@ func (api *queue) SearchQueue(ctx context.Context, in *engine.SearchQueueRequest
 			Fields:  in.Fields,
 			Sort:    in.Sort,
 		},
-		Ids:     in.Id,
-		Types:   in.Type,
-		TeamIds: in.TeamId,
-		Tags:    in.GetTags(),
+		Ids:              in.GetId(),
+		Types:            in.GetType(),
+		TeamIds:          in.GetTeamId(),
+		Tags:             in.GetTags(),
+		ResourceIds:      in.GetResourceId(),
+		ResourceGroupIds: in.GetResourceGroupId(),
 	}
 
 	if in.Enabled {
