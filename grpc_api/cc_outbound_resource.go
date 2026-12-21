@@ -61,7 +61,7 @@ func (api *outboundResource) CreateOutboundResource(ctx context.Context, in *eng
 			CidType:          in.GetParameters().GetCidType(),
 			IgnoreEarlyMedia: in.GetParameters().GetIgnoreEarlyMedia(),
 		},
-		Type: in.GetType().String(),
+		Type: outboundResourceTypeFromProto(in.GetType()),
 	}
 
 	if in.Gateway != nil {
@@ -210,7 +210,7 @@ func (api *outboundResource) UpdateOutboundResource(ctx context.Context, in *eng
 			CidType:          in.GetParameters().GetCidType(),
 			IgnoreEarlyMedia: in.GetParameters().GetIgnoreEarlyMedia(),
 		},
-		Type: in.GetType().String(),
+		Type: outboundResourceTypeFromProto(in.GetType()),
 	}
 
 	if in.Gateway != nil {
@@ -279,7 +279,9 @@ func (api *outboundResource) PatchOutboundResource(ctx context.Context, in *engi
 		case "failure_dial_delay":
 			patch.FailureDialDelay = &in.FailureDialDelay
 		case "type":
-			patch.Type = model.NewString(in.GetType().String())
+			patch.Type = model.NewString(outboundResourceTypeFromProto(in.GetType()))
+		case "gateway", "gateway.id":
+			patch.Gateway = GetLookup(in.Gateway)
 		}
 	}
 
@@ -595,8 +597,18 @@ func toEngineResourceDisplay(src *model.ResourceDisplay) *engine.ResourceDisplay
 	}
 }
 
+// outboundResourceTypeFromProto: [type_unspecified] is the [gateway] (default).
+func outboundResourceTypeFromProto(t engine.OutboundResourceType) string {
+	if t == engine.OutboundResourceType_type_unspecified {
+		return model.OutboundResourceTypeGateway
+	}
+
+	return t.String()
+}
+
+// outboundResourceTypeToProto never returns [type_unspecified]: an unknown or empty type is the [gateway].
 func outboundResourceTypeToProto(t string) engine.OutboundResourceType {
-	if v, ok := engine.OutboundResourceType_value[t]; ok {
+	if v, ok := engine.OutboundResourceType_value[t]; ok && v != int32(engine.OutboundResourceType_type_unspecified) {
 		return engine.OutboundResourceType(v)
 	}
 
