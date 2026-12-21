@@ -6,6 +6,13 @@ import (
 	"time"
 )
 
+const (
+	// OutboundResourceTypeGateway originates calls through the SIP gateway (default)
+	OutboundResourceTypeGateway = "gateway"
+	// OutboundResourceTypeApp originates calls to the Mobile Voice SDK application (IM contact), no gateway
+	OutboundResourceTypeApp = "app"
+)
+
 type OutboundResourceParameters struct {
 	CidType          string `json:"cid_type"`
 	IgnoreEarlyMedia string `json:"ignore_early_media"`
@@ -30,6 +37,7 @@ type OutboundCallResource struct {
 	Patterns              StringArray                `json:"patterns" db:"patterns"`
 	FailureDialDelay      uint32                     `json:"failure_dial_delay" db:"failure_dial_delay"`
 	Parameters            OutboundResourceParameters `json:"parameters" db:"parameters"`
+	Type                  string                     `json:"type" db:"type"`
 }
 
 type SearchOutboundCallResource struct {
@@ -49,11 +57,11 @@ func (OutboundCallResource) DefaultOrder() string {
 func (a OutboundCallResource) AllowFields() []string {
 	return []string{"id", "name", "gateway", "enabled", "reserve", "limit",
 		"domain_id", "rps", "variables", "number", "max_successively_errors", "error_ids", "last_error_id", "successively_errors", "last_error_at",
-		"created_at", "created_by", "updated_at", "updated_by", "description", "patterns", "failure_dial_delay"}
+		"created_at", "created_by", "updated_at", "updated_by", "description", "patterns", "failure_dial_delay", "type"}
 }
 
 func (a OutboundCallResource) DefaultFields() []string {
-	return []string{"id", "name", "gateway", "enabled", "reserve", "limit", "description"}
+	return []string{"id", "name", "gateway", "enabled", "reserve", "limit", "description", "type"}
 }
 
 func (a OutboundCallResource) EntityName() string {
@@ -102,6 +110,7 @@ type OutboundCallResourcePath struct {
 	Gateway               *Lookup      `json:"gateway" db:"gateway"`
 	Description           *string      `json:"description" db:"description"`
 	FailureDialDelay      *uint32      `json:"failure_dial_delay" db:"failure_dial_delay"`
+	Type                  *string      `json:"type" db:"type"`
 }
 
 func (r *OutboundCallResource) GetGatewayId() *int {
@@ -181,6 +190,10 @@ func (r *OutboundCallResource) Path(p *OutboundCallResourcePath) {
 	if p.FailureDialDelay != nil {
 		r.FailureDialDelay = *p.FailureDialDelay
 	}
+
+	if p.Type != nil {
+		r.Type = *p.Type
+	}
 }
 
 func (r *OutboundCallResource) LastError() string {
@@ -191,6 +204,16 @@ func (r *OutboundCallResource) LastError() string {
 }
 
 func (r *OutboundCallResource) IsValid() AppError {
-	//FIXME
+	switch r.Type {
+	case "":
+		r.Type = OutboundResourceTypeGateway
+	case OutboundResourceTypeGateway:
+	case OutboundResourceTypeApp:
+		// the app resource dials the IM contact, the gateway is not used
+		r.Gateway = nil
+	default:
+		return NewBadRequestError("model.outbound_resource.is_valid.type.app_error", "type="+r.Type)
+	}
+
 	return nil
 }

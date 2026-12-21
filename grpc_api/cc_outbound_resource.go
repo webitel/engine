@@ -61,6 +61,7 @@ func (api *outboundResource) CreateOutboundResource(ctx context.Context, in *eng
 			CidType:          in.GetParameters().GetCidType(),
 			IgnoreEarlyMedia: in.GetParameters().GetIgnoreEarlyMedia(),
 		},
+		Type: in.GetType().String(),
 	}
 
 	if in.Gateway != nil {
@@ -209,6 +210,7 @@ func (api *outboundResource) UpdateOutboundResource(ctx context.Context, in *eng
 			CidType:          in.GetParameters().GetCidType(),
 			IgnoreEarlyMedia: in.GetParameters().GetIgnoreEarlyMedia(),
 		},
+		Type: in.GetType().String(),
 	}
 
 	if in.Gateway != nil {
@@ -276,6 +278,8 @@ func (api *outboundResource) PatchOutboundResource(ctx context.Context, in *engi
 			patch.Description = model.NewString(in.Description)
 		case "failure_dial_delay":
 			patch.FailureDialDelay = &in.FailureDialDelay
+		case "type":
+			patch.Type = model.NewString(in.GetType().String())
 		}
 	}
 
@@ -591,6 +595,14 @@ func toEngineResourceDisplay(src *model.ResourceDisplay) *engine.ResourceDisplay
 	}
 }
 
+func outboundResourceTypeToProto(t string) engine.OutboundResourceType {
+	if v, ok := engine.OutboundResourceType_value[t]; ok {
+		return engine.OutboundResourceType(v)
+	}
+
+	return engine.OutboundResourceType_gateway
+}
+
 func transformOutboundResource(src *model.OutboundCallResource) *engine.OutboundResource {
 	res := &engine.OutboundResource{
 		Id:                    src.Id,
@@ -617,6 +629,7 @@ func transformOutboundResource(src *model.OutboundCallResource) *engine.Outbound
 			CidType:          src.Parameters.CidType,
 			IgnoreEarlyMedia: src.Parameters.IgnoreEarlyMedia,
 		},
+		Type: outboundResourceTypeToProto(src.Type),
 	}
 
 	if src.Gateway != nil {
