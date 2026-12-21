@@ -20,6 +20,7 @@ func NewSqlChatStore(sqlStore SqlStore) store.ChatStore {
 // todo deprecated
 func (s SqlChatStore) OpenedConversations(ctx context.Context, domainId, userId int64, hasContact bool) ([]*model.Conversation, model.AppError) {
 	var res []*model.Conversation
+
 	_, err := s.GetMaster().WithContext(ctx).Select(&res, `with agent_att as materialized (
   select
            a.id                                                          as attempt_id,
@@ -155,7 +156,7 @@ func (s SqlChatStore) OpenedConversations(ctx context.Context, domainId, userId 
                    left join storage.files f on f.id = m.file_id
           where m.conversation_id = ch.conversation_id
           order by m.id desc
-          limit 50) t
+          limit 250) t
     ) m on true
          left join lateral (
     select json_agg(t order by t.created_at) members
