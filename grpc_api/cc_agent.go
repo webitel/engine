@@ -929,7 +929,30 @@ func transformSupervisorAgentItem(item *model.SupervisorAgentItem) *engine.Agent
 		StatusComment:    item.StatusComment,
 		ScreenControl:    item.ScreenControl,
 		UserDeactivated:  item.UserDeactivated,
+		TeamAdmin:        GetProtoLookups(item.TeamAdmin),
+		LastMonthScore: &engine.AgentStatusStatisticItem_Score{
+			RequiredAvg: item.MonthScoreRequired,
+			OptionalAvg: item.MonthScoreOptional,
+			Count:       item.MonthScoreCount,
+		},
+		ActivityTypes: transformAgentActivityTypes(item.ActivityTypes),
 	}
+}
+
+func transformAgentActivityTypes(in []*model.AgentActivityTypeTime) []*engine.AgentStatusStatisticItem_ActivityType {
+	if len(in) == 0 {
+		return nil
+	}
+
+	res := make([]*engine.AgentStatusStatisticItem_ActivityType, 0, len(in))
+	for _, v := range in {
+		res = append(res, &engine.AgentStatusStatisticItem_ActivityType{
+			Status:   GetProtoLookup(&v.Status),
+			Duration: v.Duration,
+		})
+	}
+
+	return res
 }
 
 func (api *agent) SearchUserStatus(ctx context.Context, in *engine.SearchUserStatusRequest) (*engine.ListUserStatus, error) {
@@ -1180,6 +1203,10 @@ func transformAgentInQueue(v *model.AgentInQueue) *engine.AgentInQueue {
 		el.Agents.AllowPause = &wrappers.Int32Value{
 			Value: *v.Agents.AllowPause,
 		}
+	}
+
+	if v.Description != nil {
+		el.Description = *v.Description
 	}
 
 	return el

@@ -1298,6 +1298,15 @@ func (s SqlAgentStore) SupervisorAgentItem(ctx context.Context, domainId, agentI
        coalesce(ts.score_optional_avg, 0.0)                                     as      score_optional_avg,
        coalesce(ts.score_required_avg, 0.0)                                     as      score_required_avg,
        coalesce(ts.score_count, 0)                                                as      score_count,
+       (select jsonb_agg(call_center.cc_get_lookup(adm.id::int8, coalesce(u.name, u.username)::varchar) order by adm.id)
+        from call_center.cc_agent adm
+                 inner join directory.wbt_user u on u.id = adm.user_id
+        where adm.id = any (t.admin_ids)
+          and adm.domain_id = a.domain_id)                                    as      team_admin,
+       coalesce(sc.score_required_avg, 0.0)                                   as      month_score_required_avg,
+       coalesce(sc.score_optional_avg, 0.0)                                   as      month_score_optional_avg,
+       coalesce(sc.score_count, 0)                                            as      month_score_count,
+       act.activity_types,
        exists(select 1 from call_center.socket_session_view ss where ss.user_id = a.user_id and ss.pong < :DescTrackTimeoutSec and application_name = 'desc_track') as desc_track,
        a.screen_control,
        cawu.deleted_at notnull                                                        as      user_deactivated
@@ -1320,6 +1329,34 @@ from call_center.cc_agent a
                                              (now() - a.last_state_change > :To::timestamptz - :From::timestamptz)
                                             then (:To::timestamptz) - (:From::timestamptz)
                                         else now() - a.last_state_change end t) x on true
+         left join lateral (
+    select jsonb_agg(jsonb_build_object('status', call_center.cc_get_lookup(os.id, os.name), 'duration', s.duration)
+                     order by os.name, os.id) activity_types
+    from (select p.status_id, sum(p.sec)::int8 duration
+          from (select ah.status_id, extract(epoch from ah.duration) sec
+                from call_center.cc_agent_state_history ah
+                where ah.agent_id = a.id
+                  and ah.joined_at between (:From::timestamptz) and (:To::timestamptz)
+                  and ah.channel isnull
+                  and ah.state = 'online'
+                  and ah.status_id notnull
+                union all
+                select a.status_id, extract(epoch from x.t)
+                where a.status = 'online'
+                  and a.status_id notnull) p
+          group by p.status_id) s
+             inner join call_center.cc_online_skills os
+                        on os.id = s.status_id and os.domain_id = a.domain_id and not os.is_system
+    ) act on true
+         left join lateral (
+    select avg(ar.score_required) score_required_avg,
+           avg(ar.score_optional) score_optional_avg,
+           count(*)               score_count
+    from call_center.cc_audit_rate ar
+    where ar.rated_user_id = a.user_id
+      and ar.domain_id = a.domain_id
+      and ar.call_created_at > now() - interval '30 days'
+    ) sc on true
          left join directory.wbt_user cawu on a.user_id = cawu.id
          left join call_center.cc_agent_today_stats ts on ts.agent_id = a.id
 where a.id = :AgentId
