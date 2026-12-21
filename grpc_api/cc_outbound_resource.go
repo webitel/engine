@@ -280,6 +280,8 @@ func (api *outboundResource) PatchOutboundResource(ctx context.Context, in *engi
 			patch.FailureDialDelay = &in.FailureDialDelay
 		case "type":
 			patch.Type = model.NewString(in.GetType().String())
+		case "gateway", "gateway.id":
+			patch.Gateway = GetLookup(in.Gateway)
 		}
 	}
 
