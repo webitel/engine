@@ -488,33 +488,7 @@ func (api *agent) SearchAgentInQueue(ctx context.Context, in *engine.SearchAgent
 	items := make([]*engine.AgentInQueue, 0, len(list))
 
 	for _, v := range list {
-		el := &engine.AgentInQueue{
-			Queue:          GetProtoLookup(&v.Queue),
-			Priority:       int32(v.Priority),
-			Type:           int32(v.Type),
-			Strategy:       v.Strategy,
-			Enabled:        v.Enabled,
-			CountMembers:   int32(v.CountMembers),
-			WaitingMembers: int32(v.WaitingMembers),
-			ActiveMembers:  int32(v.ActiveMembers),
-			MaxMemberLimit: int32(v.MaxMemberLimit),
-			Agents: &engine.AgentInQueue_AgentsInQueue{
-				Online:  v.Agents.Online,
-				Pause:   v.Agents.Pause,
-				Offline: v.Agents.Offline,
-				Free:    v.Agents.Free,
-				Total:   v.Agents.Total,
-				Busy:    v.Agents.Busy,
-			},
-		}
-
-		if v.Agents.AllowPause != nil {
-			el.Agents.AllowPause = &wrappers.Int32Value{
-				Value: *v.Agents.AllowPause,
-			}
-		}
-
-		items = append(items, el)
+		items = append(items, transformAgentInQueue(v))
 	}
 
 	return &engine.ListAgentInQueue{
@@ -922,6 +896,10 @@ func (api *agent) SearchAgentStatusStatisticItem(ctx context.Context, in *engine
 		return nil, err
 	}
 
+	return transformSupervisorAgentItem(item), nil
+}
+
+func transformSupervisorAgentItem(item *model.SupervisorAgentItem) *engine.AgentStatusStatisticItem {
 	var progressiveCount uint32
 	if item.ProgressiveCount != nil {
 		progressiveCount = *item.ProgressiveCount
@@ -951,7 +929,30 @@ func (api *agent) SearchAgentStatusStatisticItem(ctx context.Context, in *engine
 		StatusComment:    item.StatusComment,
 		ScreenControl:    item.ScreenControl,
 		UserDeactivated:  item.UserDeactivated,
-	}, nil
+		TeamAdmin:        GetProtoLookups(item.TeamAdmin),
+		LastMonthScore: &engine.AgentStatusStatisticItem_Score{
+			RequiredAvg: item.MonthScoreRequired,
+			OptionalAvg: item.MonthScoreOptional,
+			Count:       item.MonthScoreCount,
+		},
+		ActivityTypes: transformAgentActivityTypes(item.ActivityTypes),
+	}
+}
+
+func transformAgentActivityTypes(in []*model.AgentActivityTypeTime) []*engine.AgentStatusStatisticItem_ActivityType {
+	if len(in) == 0 {
+		return nil
+	}
+
+	res := make([]*engine.AgentStatusStatisticItem_ActivityType, 0, len(in))
+	for _, v := range in {
+		res = append(res, &engine.AgentStatusStatisticItem_ActivityType{
+			Status:   GetProtoLookup(&v.Status),
+			Duration: v.Duration,
+		})
+	}
+
+	return res
 }
 
 func (api *agent) SearchUserStatus(ctx context.Context, in *engine.SearchUserStatusRequest) (*engine.ListUserStatus, error) {
@@ -1175,4 +1176,38 @@ func toUserStatus(src *model.UserStatus) *engine.UserStatus {
 		},
 		Status: src.Status,
 	}
+}
+
+func transformAgentInQueue(v *model.AgentInQueue) *engine.AgentInQueue {
+	el := &engine.AgentInQueue{
+		Queue:          GetProtoLookup(&v.Queue),
+		Priority:       int32(v.Priority),
+		Type:           int32(v.Type),
+		Strategy:       v.Strategy,
+		Enabled:        v.Enabled,
+		CountMembers:   int32(v.CountMembers),
+		WaitingMembers: int32(v.WaitingMembers),
+		ActiveMembers:  int32(v.ActiveMembers),
+		MaxMemberLimit: int32(v.MaxMemberLimit),
+		Agents: &engine.AgentInQueue_AgentsInQueue{
+			Online:  v.Agents.Online,
+			Pause:   v.Agents.Pause,
+			Offline: v.Agents.Offline,
+			Free:    v.Agents.Free,
+			Total:   v.Agents.Total,
+			Busy:    v.Agents.Busy,
+		},
+	}
+
+	if v.Agents.AllowPause != nil {
+		el.Agents.AllowPause = &wrappers.Int32Value{
+			Value: *v.Agents.AllowPause,
+		}
+	}
+
+	if v.Description != nil {
+		el.Description = *v.Description
+	}
+
+	return el
 }
