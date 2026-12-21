@@ -20,6 +20,7 @@ func NewSqlChatStore(sqlStore SqlStore) store.ChatStore {
 // todo deprecated
 func (s SqlChatStore) OpenedConversations(ctx context.Context, domainId, userId int64, hasContact bool) ([]*model.Conversation, model.AppError) {
 	var res []*model.Conversation
+
 	_, err := s.GetMaster().WithContext(ctx).Select(&res, `with agent_att as materialized (
   select
            a.id                                                          as attempt_id,

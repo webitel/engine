@@ -219,28 +219,168 @@ const memberSearchFilters = `m.domain_id = :Domain::int8
 
 // todo fix deprecated fields
 
-func (s SqlMemberStore) SearchMembers(ctx context.Context, domainId int64, search *model.SearchMemberRequest) ([]*model.Member, model.AppError) {
-	var members []*model.Member
+func buildSearchMembersFilter(domainID int64, s *model.SearchMemberRequest) (string, map[string]any) {
+	q := []string{"m.domain_id = :DomainID"}
+	p := map[string]any{
+		"DomainID": domainID,
+	}
 
-	order, err := getMemberSortClause(model.MemberDeprecatedField(search.Sort))
+	if len(s.Ids) > 0 {
+		p["IDs"] = pq.Array(s.Ids)
+
+		q = append(q, "m.id = any(:IDs::int8[])")
+	}
+
+	if vars := s.Variables.ToSafeJson(); vars != nil {
+		p["Variables"] = vars
+
+		q = append(q, "m.variables @> :Variables::jsonb")
+	}
+
+	if len(s.QueueIds) > 0 {
+		p["QueueIDs"] = pq.Array(s.QueueIds)
+
+		q = append(q, "m.queue_id = any(:QueueIDs::int4[])")
+	}
+
+	if s.QueueId != nil && *s.QueueId > 0 {
+		p["QueueID"] = *s.QueueId
+
+		q = append(q, "m.queue_id = :QueueID::int4")
+	}
+
+	if len(s.BucketIds) > 0 {
+		p["BucketIDs"] = pq.Array(s.BucketIds)
+
+		q = append(q, "m.bucket_id = any(:BucketIDs::int4[])")
+	}
+
+	if s.Destination != nil && *s.Destination != "" {
+		p["Destination"] = *s.Destination
+
+		q = append(q, "m.search_destinations && array [:Destination::varchar]::varchar[]")
+	}
+
+	if from := model.GetBetweenFromTime(s.CreatedAt); from != nil {
+		p["CreatedFrom"] = from
+
+		q = append(q, "m.created_at >= :CreatedFrom::timestamptz")
+	}
+
+	if to := model.GetBetweenToTime(s.CreatedAt); to != nil {
+		p["CreatedTo"] = to
+
+		q = append(q, "m.created_at <= :CreatedTo::timestamptz")
+	}
+
+	if offFrom := model.GetBetweenFromTime(s.OfferingAt); offFrom != nil {
+		p["OfferingFrom"] = offFrom
+
+		q = append(q, "m.ready_at >= :OfferingFrom::timestamptz")
+	}
+
+	if offTo := model.GetBetweenToTime(s.OfferingAt); offTo != nil {
+		p["OfferingTo"] = offTo
+
+		q = append(q, "m.ready_at <= :OfferingTo::timestamptz")
+	}
+
+	if prioFrom := model.GetBetweenFrom(s.Priority); prioFrom != nil {
+		p["PriorityFrom"] = prioFrom
+
+		q = append(q, "m.priority >= :PriorityFrom::int")
+	}
+
+	if prioTo := model.GetBetweenTo(s.Priority); prioTo != nil {
+		p["PriorityTo"] = prioTo
+
+		q = append(q, "m.priority <= :PriorityTo::int")
+	}
+
+	if attFrom := model.GetBetweenFrom(s.Attempts); attFrom != nil {
+		p["AttemptsFrom"] = attFrom
+
+		q = append(q, "m.attempts >= :AttemptsFrom::int")
+	}
+
+	if attTo := model.GetBetweenTo(s.Attempts); attTo != nil {
+		p["AttemptsTo"] = attTo
+
+		q = append(q, "m.attempts <= :AttemptsTo::int")
+	}
+
+	if len(s.AgentIds) > 0 {
+		p["AgentIDs"] = pq.Array(s.AgentIds)
+
+		q = append(q, "m.agent_id = any (:AgentIDs::int4[])")
+	}
+
+	if len(s.StopCauses) > 0 {
+		p["StopCauses"] = pq.Array(s.StopCauses)
+
+		q = append(q, "m.stop_cause = any (:StopCauses::varchar[])")
+	}
+
+	if s.Name != nil && *s.Name != "" {
+		p["Name"] = *s.Name
+
+		q = append(q, "m.name ilike :Name::varchar")
+	}
+
+	if s.GetQ() != nil {
+		p["Q"] = s.GetQ()
+
+		q = append(q, `(m.name ~~ :Q::varchar or m.search_destinations && array [replace(rtrim(:Q::varchar, '%'), '\', '')]::varchar[])`)
+	}
+
+	return strings.Join(q, "\n and "), p
+}
+
+func (s SqlMemberStore) SearchMembers(ctx context.Context, domainID int64, search *model.SearchMemberRequest) ([]*model.Member, model.AppError) {
+	orderSQL, err := getMemberSortClause(model.MemberDeprecatedField(search.Sort))
 	if err != nil {
 		return nil, model.NewCustomCodeError("sqlstore.cc_member_store.search_members.sort", err.Error(), http.StatusBadRequest)
 	}
 
 	fields := GetFields(model.MemberDeprecatedFields(search.Fields), model.Member{})
+	filters, args := buildSearchMembersFilter(domainID, search)
+	args["Limit"] = search.GetLimit()
+	args["Offset"] = search.GetOffset()
 
-	query := `with result as materialized (select m.id, row_number() over ( order by ` + order + ` ) rn
-                from call_center.cc_member m
-                where ` + memberSearchFilters + `
-                order by ` + order + `
-                limit :Limit offset :Offset )
-   , comm as materialized(select c.id, json_build_object('id', c.id, 'name', c.name)::jsonb j
+	var first string
+	if search.Destination != nil && *search.Destination != "" {
+		first = `cand as materialized (
+            select m.id
+            from call_center.cc_member as m
+            where ` + filters + `
+        ),
+        result as materialized (
+            select m.id, row_number() over (order by ` + orderSQL + `) rn
+            from cand
+            inner join call_center.cc_member as m on m.id = cand.id
+            order by ` + orderSQL + `
+            limit :Limit offset :Offset
+        )`
+	} else {
+		first = `result as materialized (
+            select m.id, row_number() over (order by ` + orderSQL + `) rn
+            from call_center.cc_member m
+            where ` + filters + `
+            order by ` + orderSQL + `
+            limit :Limit offset :Offset
+        )`
+	}
+
+	query := `with ` + first + `,
+   comm as materialized (select c.id, json_build_object('id', c.id, 'name', c.name)::jsonb j
               from call_center.cc_communication c
-              where c.domain_id = :Domain)
-   , resources as materialized(select r.id, json_build_object('id', r.id, 'name', r.name)::jsonb j
+              where c.domain_id = :DomainID
+    ),
+   resources as materialized (select r.id, json_build_object('id', r.id, 'name', r.name)::jsonb j
                    from call_center.cc_outbound_resource r
-                   where r.domain_id = :Domain)
-   , list as materialized (select m.id,
+                   where r.domain_id = :DomainID
+    ),
+   list as materialized (select m.id,
                                   call_center.cc_member_destination_views_to_json(array(select (xid::int2,
                                                                                                 x ->> 'destination',
                                                                                                 resources.j,
@@ -272,7 +412,7 @@ func (s SqlMemberStore) SearchMembers(ctx context.Context, domainId int64, searc
                                   m.attempts,
                                   call_center.cc_get_lookup(a.id, coalesce(agn.name::varchar, agn.username::varchar)::varchar) agent,
                                   call_center.cc_get_lookup(cs.id, cs.name::varchar)                                                                                    skill,
-                                  exists(select 1 from call_center.cc_member_attempt a where a.member_id = m.id for update of a skip locked ) as                                                     reserved
+                                  exists(select 1 from call_center.cc_member_attempt a where a.member_id = m.id for update of a skip locked ) as                        reserved
                            from result
 									inner join call_center.cc_member m on result.id = m.id
                                     left join call_center.cc_queue cq on cq.id = m.queue_id
@@ -284,15 +424,12 @@ func (s SqlMemberStore) SearchMembers(ctx context.Context, domainId int64, searc
                            order by result.rn)
 	select ` + strings.Join(fields, " ,") + ` from list`
 
-	params := memberSearchParams(domainId, search)
-	params["Limit"] = search.GetLimit()
-	params["Offset"] = search.GetOffset()
-
-	if _, err := s.GetMaster().WithContext(ctx).Select(&members, query, params); err != nil {
-		return nil, model.NewInternalError("store.sql_member.get_all.app_error", err.Error())
-	} else {
-		return members, nil
+	var members []*model.Member
+	if _, err := s.GetMaster().WithContext(ctx).Select(&members, query, args); err != nil {
+		return nil, model.NewCustomCodeError("store.sql_member.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
+
+	return members, nil
 }
 
 func memberSearchParams(domainId int64, search *model.SearchMemberRequest) map[string]interface{} {
