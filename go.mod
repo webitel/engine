@@ -31,9 +31,9 @@ require (
 	github.com/webitel/webitel-go-kit/infra/health v0.3.0
 	github.com/webitel/webitel-go-kit/infra/otel v0.6.0
 	github.com/webitel/webitel-go-kit/pkg/hostaddr v0.1.0
-	github.com/webitel/webitel-go-kit/pkg/logging v0.2.0
+	github.com/webitel/webitel-go-kit/pkg/logging v0.3.0
 	github.com/webitel/webitel-go-kit/pkg/sqlkit v0.1.1
-	github.com/webitel/wlog v0.0.0-20250325101442-de4f125c1ec7
+	github.com/webitel/wlog v0.0.0-20261222181624-3f8ba866b078
 	github.com/xuri/excelize/v2 v2.10.1
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.71.0
 	go.opentelemetry.io/otel v1.47.0
