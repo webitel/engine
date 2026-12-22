@@ -388,8 +388,6 @@ github.com/webitel/webitel-go-kit/pkg/hostaddr v0.1.0 h1:EifVZJ7FbtlBonDlQzyPIMW
 github.com/webitel/webitel-go-kit/pkg/hostaddr v0.1.0/go.mod h1:dwUg3lSRmx30tg7/OyceBBgs5AQlUHTpoa3npq+COsY=
 github.com/webitel/webitel-go-kit/pkg/logging v0.1.0 h1:v4jTtz4rMBNP0apjeJcunvLFweLEW+g71/QPO5Qm3xc=
 github.com/webitel/webitel-go-kit/pkg/logging v0.1.0/go.mod h1:pbc/NQTMSydE3VXzsYqa/WmmHnfqjPUfvQq9R4Dg5Lw=
-github.com/webitel/webitel-go-kit/pkg/sqlkit v0.1.0 h1:0Si2hy+cv/JOhhSkxwPNB9gUvYYQcdxx1CHDviHpHmQ=
-github.com/webitel/webitel-go-kit/pkg/sqlkit v0.1.0/go.mod h1:njsdPsy9NCtLPfX1PnMEN2nAp3Z552r/zC5J1K5kabI=
 github.com/webitel/webitel-go-kit/pkg/sqlkit v0.1.1 h1:OhENNn+hkkzSYPUslhCjwOzYjHnVazjWnH1Z+fiSQOg=
 github.com/webitel/webitel-go-kit/pkg/sqlkit v0.1.1/go.mod h1:njsdPsy9NCtLPfX1PnMEN2nAp3Z552r/zC5J1K5kabI=
 github.com/webitel/wlog v0.0.0-20250325101442-de4f125c1ec7 h1:Qi/ustGBfh13I6aZ/ljul679SPJmHbZzFn9h43eloLg=
@@ -521,8 +519,8 @@ golang.org/x/sync v0.0.0-20181221193216-37e7f081c4d4/go.mod h1:RxMgew5VJxzue5/jJ
 golang.org/x/sync v0.0.0-20190423024810-112230192c58/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
 golang.org/x/sync v0.0.0-20190911185100-cd5d95a43a6e/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
 golang.org/x/sync v0.0.0-20210220032951-036812b2e83c/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
-golang.org/x/sync v0.23.0 h1:KameEIfc1IkluZyXWLn39Wd4tURc6GbCiISGiZm2bQk=
-golang.org/x/sync v0.23.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
+golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
+golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
 golang.org/x/sys v0.0.0-20180823144017-11551d06cbcc/go.mod h1:STP8DvDyc/dI5b8T5hshtkjS+E42TnysNCUPdjciGhY=
 golang.org/x/sys v0.0.0-20180830151530-49385e6e1522/go.mod h1:STP8DvDyc/dI5b8T5hshtkjS+E42TnysNCUPdjciGhY=
 golang.org/x/sys v0.0.0-20180905080454-ebe1bf3edb33/go.mod h1:STP8DvDyc/dI5b8T5hshtkjS+E42TnysNCUPdjciGhY=
