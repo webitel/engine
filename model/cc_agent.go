@@ -147,6 +147,17 @@ type SupervisorAgentItem struct {
 	DescTrack        bool    `json:"desc_track" db:"desc_track"`
 	ScreenControl    bool    `json:"screen_control" db:"screen_control"`
 	UserDeactivated  bool    `json:"user_deactivated" db:"user_deactivated"`
+
+	TeamAdmin          []*Lookup                `json:"team_admin" db:"team_admin"`
+	MonthScoreRequired float32                  `json:"month_score_required_avg" db:"month_score_required_avg"`
+	MonthScoreOptional float32                  `json:"month_score_optional_avg" db:"month_score_optional_avg"`
+	MonthScoreCount    int64                    `json:"month_score_count" db:"month_score_count"`
+	ActivityTypes      []*AgentActivityTypeTime `json:"activity_types" db:"activity_types"`
+}
+
+type AgentActivityTypeTime struct {
+	Status   Lookup `json:"status"`
+	Duration int64  `json:"duration"`
 }
 
 type SearchAgentStatusStatistic struct {
@@ -503,6 +514,7 @@ type AgentInQueue struct {
 	ActiveMembers  int           `json:"active_members" db:"active_members"`
 	MaxMemberLimit int           `json:"max_member_limit" db:"max_member_limit"`
 	Agents         QueueAgentAgg `json:"agents" db:"agents"`
+	Description    *string       `json:"description" db:"description"`
 }
 
 func (AgentInQueue) DefaultOrder() string {
@@ -511,7 +523,7 @@ func (AgentInQueue) DefaultOrder() string {
 
 func (a AgentInQueue) AllowFields() []string {
 	return []string{"queue", "type", "strategy", "count_members", "waiting_members", "active_members",
-		"priority", "enabled", "queue_id", "queue_name", "domain_id", "agent_id", "agents", "max_member_limit"}
+		"priority", "enabled", "queue_id", "queue_name", "domain_id", "agent_id", "agents", "max_member_limit", "description"}
 }
 
 func (a AgentInQueue) DefaultFields() []string {

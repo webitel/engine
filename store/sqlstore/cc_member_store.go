@@ -86,7 +86,6 @@ func (s SqlMemberStore) BulkCreate(ctx context.Context, domainId, queueId int64,
 
 	tableName := fmt.Sprintf("cc_member_tmp_%d", model.GetMillis())
 	_, err = tx.WithContext(ctx).Exec("CREATE temp table " + tableName + " ON COMMIT DROP as table call_center.cc_member with no data")
-
 	if err != nil {
 		if tx != nil {
 			tx.Rollback()
@@ -119,7 +118,6 @@ func (s SqlMemberStore) BulkCreate(ctx context.Context, domainId, queueId int64,
 	if err != nil {
 		goto _error
 	} else {
-
 		for i := 0; ; i += bulkCount {
 			chunk := make([]int64, 0, bulkCount)
 
@@ -135,7 +133,6 @@ func (s SqlMemberStore) BulkCreate(ctx context.Context, domainId, queueId int64,
 		select id from i`, map[string]interface{}{
 				"DomainId": domainId,
 			})
-
 			if err != nil {
 				goto _error
 			}
@@ -428,7 +425,7 @@ from m
 	})
 	if err != nil {
 		code := extractCodeFromErr(err)
-		if code == http.StatusNotFound { //todo
+		if code == http.StatusNotFound { // todo
 			return nil, model.NewBadRequestError("store.sql_member.update.lock", fmt.Sprintf("Id=%v, %s", member.Id, err.Error()))
 		}
 
@@ -449,7 +446,6 @@ where c.id = :Id
 			"QueueId": queueId,
 			"Force":   force,
 		})
-
 	if err != nil {
 		return model.NewCustomCodeError("store.sql_member.delete.app_error", fmt.Sprintf("Id=%v, %s", id, err.Error()), extractCodeFromErr(err))
 	}
@@ -714,7 +710,6 @@ where m2.id = x.id`, map[string]any{
 		"CreatedAtTo":   model.GetBetweenToTime(req.CreatedAt),
 		"Q":             model.ReplaceWebSearch(req.Q),
 	})
-
 	if err != nil {
 		return 0, model.NewCustomCodeError("store.sql_member.reset.app_error", fmt.Sprintf("QueueId=%v, %s", req.QueueId, err.Error()), extractCodeFromErr(err))
 	}
@@ -875,6 +870,27 @@ func offlineMembersScanLimit(search *model.SearchOfflineQueueMembers) int {
 	return offlineMembersMaxScan
 }
 
+func (s SqlMemberStore) CountOfflineQueueForAgent(ctx context.Context, domainID int64, search *model.SearchOfflineQueueMembers) (int64, model.AppError) {
+	const stmt = `
+		select count(*)
+		from "call_center"."cc_offline_members_ids"(:DomainID::bigint, :AgentID::integer, :MaxScan::integer) as "t"(id)
+		inner join "call_center"."cc_member" as "m" on "m"."id" = "t"."id"
+		where (:Q::text is null or "m"."name" ilike :Q::text);
+	`
+
+	total, err := s.GetMaster().WithContext(ctx).SelectInt(stmt, map[string]any{
+		"DomainID": domainID,
+		"AgentID":  search.AgentId,
+		"MaxScan":  offlineMembersMaxScan,
+		"Q":        search.GetQ(),
+	})
+	if err != nil {
+		return 0, model.NewCustomCodeError("store.sql_member.count_offline_queue_for_agent.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return total, nil
+}
+
 func (s SqlMemberStore) ListOfflineQueueForAgent(ctx context.Context, domainId int64, search *model.SearchOfflineQueueMembers) ([]*model.OfflineMember, model.AppError) {
 	var att []*model.OfflineMember
 
@@ -935,7 +951,6 @@ limit :Limit::int offset :Offset::int`
 		"Limit":   search.GetLimit(),
 		"Offset":  search.GetOffset(),
 	})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.list_offline_queue.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -944,9 +959,7 @@ limit :Limit::int offset :Offset::int`
 }
 
 func (s SqlMemberStore) ResetActiveMemberAttempts(ctx context.Context, payload *model.ResetActiveMemberAttempts) ([]*model.MemberAttempt, model.AppError) {
-	var (
-		res []*model.MemberAttempt
-	)
+	var res []*model.MemberAttempt
 	if payload == nil {
 		return nil, model.NewBadRequestError("store.sql_member.reset_active_call_attempts.check_args.payload.app_error", "payload required")
 	}
@@ -977,7 +990,6 @@ func (s SqlMemberStore) ResetActiveMemberAttempts(ctx context.Context, payload *
 			"Interval": payload.IdleForMinutes,
 			"Types":    pq.Array(payload.AttemptTypes),
 		})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.reset_active_call_attempts.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -991,7 +1003,6 @@ func (s SqlMemberStore) GetAppointmentWidget(ctx context.Context, uri string) (*
 from call_center.appointment_widget(:Uri::varchar)`, map[string]interface{}{
 		"Uri": uri,
 	})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.appointment.widget.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -1020,7 +1031,6 @@ where m.id = :Id and m.domain_id = :DomainID and m.queue_id = :QueueID and m.sto
 		"DomainID": domainID,
 		"QueueID":  queueID,
 	})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.appointment.get.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -1066,7 +1076,6 @@ returning call_center.cc_member.id,
 		"Ip":          app.Ip,
 		"TzName":      profile.Timezone,
 	})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.appointment.create.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -1083,7 +1092,6 @@ where (id, domain_id) = (:Id, :DomainID) and stop_at is null`, map[string]any{
 		"DomainID": domainID,
 		"Result":   reason,
 	})
-
 	if err != nil {
 		return model.NewCustomCodeError("store.sql_member.appointment.cancel.app_error", err.Error(), extractCodeFromErr(err))
 	}

@@ -425,3 +425,31 @@ func TestSystemSetting_IsValid_NotificationDisplayTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestSystemSetting_IsValid_OpenNewInteractionCard(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		wantErr bool
+	}{
+		{name: "single", value: `["chat"]`, wantErr: false},
+		{name: "all", value: `["call","chat","task","email"]`, wantErr: false},
+		{name: "empty", value: `[]`, wantErr: true},
+		{name: "null", value: `null`, wantErr: true},
+		{name: "unknown type", value: `["call","sms"]`, wantErr: true},
+		{name: "upper case", value: `["Call"]`, wantErr: true},
+		{name: "string", value: `"call"`, wantErr: true},
+		{name: "objects", value: `[{"type":"call"}]`, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &model.SystemSetting{Name: model.SysNameOpenNewInteractionCard, Value: []byte(tt.value)}
+
+			err := s.IsValid()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("IsValid() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
