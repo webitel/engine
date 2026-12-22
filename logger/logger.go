@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/webitel/engine/utils"
+	"github.com/webitel/wlog"
 	"golang.org/x/sync/singleflight"
 	"time"
 )
@@ -67,7 +68,7 @@ func (api *Audit) Audit(action Action, ctx context.Context, session Session, obj
 
 	err := api.channel.Send(ctx, exchange, fmt.Sprintf(rkFormat, msg.DomainId, object), msg.ToJson())
 	if err != nil {
-		fmt.Println(err.Error())
+		wlog.Error("sending audit message", wlog.String("object", object), wlog.Err(err))
 	}
 
 	return nil
