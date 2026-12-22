@@ -3,10 +3,12 @@ package wsapi
 import (
 	"context"
 	"fmt"
+	"strings"
+
+	"github.com/webitel/wlog"
+
 	"github.com/webitel/engine/app"
 	"github.com/webitel/engine/model"
-	"github.com/webitel/wlog"
-	"strings"
 )
 
 func (api *API) InitCall() {
@@ -383,28 +385,34 @@ func (api *API) callUnHold(ctx context.Context, conn *app.WebConn, req *model.We
 	return nil, nil
 }
 
-func (api *API) callInvite(ctx context.Context, conn *app.WebConn, req *model.WebSocketRequest) (map[string]interface{}, model.AppError) {
-	var callReq = &model.OutboundCallRequest{}
-	var ok bool
-	var props map[string]interface{}
-	if callReq.Destination, ok = req.Data["destination"].(string); !ok {
+func (api *API) callInvite(ctx context.Context, conn *app.WebConn, req *model.WebSocketRequest) (map[string]any, model.AppError) {
+	var callReq model.OutboundCallRequest
+	if dest, ok := req.Get("destination").(string); ok {
+		callReq.Destination = dest
+	} else {
 		return nil, NewInvalidWebSocketParamError(req.Action, "destination")
 	}
 
-	if props, ok = req.Data["params"].(map[string]interface{}); ok {
+	if props, ok := req.Data["params"].(map[string]any); ok {
 		callReq.Params = callParams(props)
 	}
 
-	vars := make(map[string]string)
-	vars[model.CALL_VARIABLE_SOCK_ID] = conn.Id()
-
-	if id, err := api.ctrl.CreateCall(ctx, conn.GetSession(), callReq, vars); err != nil {
-		return nil, err
-	} else {
-		data := make(map[string]interface{})
-		data["id"] = id
-		return data, nil
+	vars := map[string]string{
+		model.CALL_VARIABLE_SOCK_ID: conn.Id(),
 	}
+
+	if correlation, ok := req.Get("correlation_id").(string); ok && correlation != "" {
+		vars[model.CallVariableCorrelationID] = correlation
+	}
+
+	id, err := api.ctrl.CreateCall(ctx, conn.GetSession(), &callReq, vars)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		"id": id,
+	}, nil
 }
 
 func (api *API) callToUser(ctx context.Context, conn *app.WebConn, req *model.WebSocketRequest) (map[string]interface{}, model.AppError) {

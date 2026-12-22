@@ -27,6 +27,7 @@ const (
 	CALL_VARIABLE_USE_VIDEO         = "wbt_video"
 	CALL_VARIABLE_USE_SCREEN        = "wbt_screen"
 	CALL_VARIABLE_SIP_AUTO_ANSWER   = "sip_auto_answer"
+	CallVariableCorrelationID       = "wbt_correlation_id"
 )
 
 const (

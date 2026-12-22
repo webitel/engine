@@ -138,8 +138,7 @@ func (app *App) CreateOutboundCall(ctx context.Context, domainId int64, req *mod
 		}()
 	}
 
-	id, err = callCli.MakeOutboundCall(invite)
-	if err != nil {
+	if id, err = callCli.MakeOutboundCall(invite); err != nil {
 		return "", err
 	}
 
