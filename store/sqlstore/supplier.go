@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 
+	"github.com/webitel/webitel-go-kit/pkg/logging/redact"
 	wlog "github.com/webitel/wlog"
 
 	"github.com/webitel/engine/model"
@@ -256,7 +257,7 @@ type sqlLogger struct {
 func (l *sqlLogger) Printf(format string, v ...any) {
 	l.log.Debug("sql query",
 		wlog.String("query", v[1].(string)),
-		wlog.String("parameters", v[2].(string)),
+		wlog.String("parameters", redact.ArgsText(fmt.Sprint(v[2]))),
 		wlog.Duration("duration", v[3].(time.Duration)),
 	)
 }
