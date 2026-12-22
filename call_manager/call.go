@@ -1,12 +1,10 @@
 package call_manager
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/webitel/engine/model"
 	"github.com/webitel/engine/pkg/discovery"
-	"github.com/webitel/wlog"
 )
 
 type Call interface {
@@ -33,12 +31,6 @@ func (cm *callManager) MakeOutboundCall(req *model.CallRequest) (string, model.A
 		return "", err
 	}
 	return cli.MakeOutboundCall(req)
-}
-
-func DUMP(i interface{}) string {
-	s, _ := json.MarshalIndent(i, "", "\t")
-	wlog.Error(string(s))
-	return string(s)
 }
 
 func (cm *callManager) Bridge(legA, legANode, legB, legBNode string) model.AppError {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/webitel/engine/gen/fs"
 	"github.com/webitel/engine/model"
+	"github.com/webitel/wlog"
 	"go.uber.org/ratelimit"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
@@ -57,7 +58,6 @@ func (c *CallConnection) MakeOutboundCall(req *model.CallRequest) (string, model
 	}
 
 	req.Variables["sip_route_uri"] = c.proxy
-	//DUMP(req)
 	uuid, cause, err := c.NewCall(req)
 	if err != nil {
 		return "", err
@@ -164,6 +164,11 @@ func (c *CallConnection) NewCallContext(ctx context.Context, settings *model.Cal
 	}
 
 	response, err := c.api.Originate(ctx, request)
+	wlog.Debug("originate call",
+		wlog.String("call_id", response.GetUuid()),
+		wlog.String("cause", response.GetError().GetMessage()),
+		wlog.Err(err),
+	)
 
 	if err != nil {
 		return "", "", model.NewInternalError("external.new_call.app_error", err.Error())
@@ -177,7 +182,6 @@ func (c *CallConnection) NewCallContext(ctx context.Context, settings *model.Cal
 }
 
 func (c *CallConnection) NewCall(settings *model.CallRequest) (string, string, model.AppError) {
-	DUMP(settings)
 	return c.NewCallContext(context.Background(), settings)
 }
 
