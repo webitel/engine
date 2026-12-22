@@ -501,6 +501,7 @@ func (me typeConverter) FromDb(target any) (gorp.CustomScanner, bool) {
 		*[]model.AggregateData,
 		*[]*model.Lookup,
 		*[]*model.AgentInQueueStats,
+		*[]*model.AgentActivityTypeTime,
 		*[]*model.CallFile,
 		*[]*model.CallAnnotation,
 		*[]*model.CallHold,

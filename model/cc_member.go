@@ -438,11 +438,12 @@ type IMThreadMember struct {
 }
 
 type IMThread struct {
-	ID          string            `json:"id"`
-	Members     []*IMThreadMember `json:"members"`
-	Subject     string            `json:"subject"`
-	LastMessage string            `json:"last_msg"`
-	Channel     *IMChannel        `json:"channel,omitempty"`
+	ID             string            `json:"id"`
+	ConversationID string            `json:"conversation_id,omitempty"`
+	Members        []*IMThreadMember `json:"members"`
+	Subject        string            `json:"subject"`
+	LastMessage    string            `json:"last_msg"`
+	Channel        *IMChannel        `json:"channel,omitempty"`
 }
 
 type IMChannel struct {
