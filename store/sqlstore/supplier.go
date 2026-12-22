@@ -257,7 +257,7 @@ type sqlLogger struct {
 func (l *sqlLogger) Printf(format string, v ...any) {
 	l.log.Debug("sql query",
 		wlog.String("query", v[1].(string)),
-		wlog.String("parameters", redact.ArgsText(v[2].(string))),
+		wlog.String("parameters", redact.ArgsText(fmt.Sprint(v[2]))),
 		wlog.Duration("duration", v[3].(time.Duration)),
 	)
 }
