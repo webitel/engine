@@ -11,6 +11,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/webitel/engine/model"
 	"github.com/webitel/engine/mq"
+	"github.com/webitel/webitel-go-kit/pkg/logging/redact"
 	"github.com/webitel/wlog"
 )
 
@@ -471,13 +472,17 @@ func (dq *DomainQueue) readAgentStatusEvent(data []byte, rk string) {
 	}
 
 	if ev, appErr := model.NewWebSocketCallCenterEvent(e); appErr != nil {
-		log.Warn(err.Error())
+		log.Warn(appErr.Error())
 		return
 	} else {
 		if len(data) < 400 {
-			log.Debug("receive cc event", wlog.String("event", e.Event), wlog.String("message", string(data)))
+			log.Debug("receive cc event",
+				wlog.String("event", e.Event),
+				wlog.Any("body", redact.JSON(data, "member_name", "destination", "display", "description", "dtmf", "thread",
+					"variables", "form", "status_comment")),
+			)
 		} else {
-			log.Debug("receive cc event", wlog.String("event", e.Event), wlog.String("message", "#big data#"))
+			log.Debug("receive cc event", wlog.String("event", e.Event), wlog.String("body", "#big data#"))
 		}
 		dq.events <- ev
 	}
