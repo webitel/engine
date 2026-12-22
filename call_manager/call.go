@@ -63,7 +63,6 @@ func (cm *callManager) Bridge(legA, legANode, legB, legBNode string) model.AppEr
 			"sip_h_X-Webitel-Fwd": fmt.Sprintf("sip:w@%s:5080", cli2.Host()),
 		})
 
-		fmt.Println(fmt.Sprintf("%s sip:w@%s:5080", legA, cli2.Host()))
 		err = cli.Execute("uuid_deflect", fmt.Sprintf("%s sip:w@%s:5080", legA, cli2.Host()))
 	}
 
