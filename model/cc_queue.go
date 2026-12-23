@@ -139,11 +139,13 @@ func (q Queue) EntityName() string {
 
 type SearchQueue struct {
 	ListRequest
-	Ids     []string
-	Types   []uint32
-	TeamIds []int32
-	Tags    []string
-	Enabled *bool
+	Ids              []string
+	Types            []uint32
+	TeamIds          []int32
+	Tags             []string
+	ResourceIds      []int64
+	ResourceGroupIds []int64
+	Enabled          *bool
 }
 
 type SearchQueueReportGeneral struct {
