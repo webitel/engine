@@ -1,18 +1,59 @@
 package model
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+	"unicode/utf8"
+)
+
+const (
+	RoutingSchemaModuleKindModule = "module"
+	RoutingSchemaModuleKindGroup  = "group"
+	RoutingSchemaMainModuleId     = "main"
+	RoutingSchemaModulesLimit     = 1000
+	RoutingSchemaModuleNameMaxLen = 100
+)
 
 type RoutingSchema struct {
 	DomainRecord
-	Name        string          `json:"name" db:"name"`
-	Type        string          `json:"type" db:"type"`
-	Schema      json.RawMessage `json:"schema" db:"schema"`
-	Payload     json.RawMessage `json:"payload" db:"payload"`
-	Description string          `json:"description" db:"description"`
-	Debug       bool            `json:"debug" db:"debug"`
-	Editor      bool            `json:"editor" db:"editor"`
-	Tags        StringArray     `json:"tags" db:"tags"`
-	Note        string          `json:"note" db:"note"`
+	Name        string                     `json:"name" db:"name"`
+	Type        string                     `json:"type" db:"type"`
+	Schema      json.RawMessage            `json:"schema" db:"schema"`
+	Payload     json.RawMessage            `json:"payload" db:"payload"`
+	Description string                     `json:"description" db:"description"`
+	Debug       bool                       `json:"debug" db:"debug"`
+	Editor      bool                       `json:"editor" db:"editor"`
+	Tags        StringArray                `json:"tags" db:"tags"`
+	Note        string                     `json:"note" db:"note"`
+	Modules     []*RoutingSchemaModuleItem `json:"modules" db:"modules"`
+}
+
+type RoutingSchemaModule struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type RoutingSchemaModuleItem struct {
+	Kind      string                `json:"kind"`
+	Id        string                `json:"id"`
+	Name      string                `json:"name"`
+	Color     string                `json:"color,omitempty"`
+	Collapsed bool                  `json:"collapsed,omitempty"`
+	Modules   []RoutingSchemaModule `json:"modules,omitempty"`
+}
+
+type RoutingSchemaModuleListItem struct {
+	Id      string  `json:"id" db:"id"`
+	Name    string  `json:"name" db:"name"`
+	Kind    string  `json:"kind" db:"kind"`
+	GroupId *string `json:"group_id" db:"group_id"`
+}
+
+type SearchRoutingSchemaModule struct {
+	ListRequest
+
+	SchemaId int64
+	Kind     *string
 }
 
 type SearchRoutingSchema struct {
@@ -40,7 +81,7 @@ func (RoutingSchema) DefaultOrder() string {
 
 func (a RoutingSchema) AllowFields() []string {
 	return []string{"id", "domain_id", "name", "created_at", "created_by", "updated_at", "updated_by",
-		"debug", "schema", "payload", "editor", "type", "tags"}
+		"debug", "schema", "payload", "editor", "type", "tags", "modules"}
 }
 
 func (a RoutingSchema) DefaultFields() []string {
@@ -53,20 +94,121 @@ func (a RoutingSchema) EntityName() string {
 
 type RoutingSchemaPath struct {
 	UpdatedById int
-	Name        *string  `json:"name" db:"name"`
-	Type        *string  `json:"type" db:"type"`
-	Schema      []byte   `json:"schema" db:"scheme"`
-	Payload     []byte   `json:"payload" db:"payload"`
-	Description *string  `json:"description" db:"description"`
-	Debug       *bool    `json:"debug" db:"debug"`
-	Editor      *bool    `json:"editor" db:"editor"`
-	Tags        []string `json:"tags" db:"tags"`
-	Note        *string  `json:"note" db:"note"`
+	Name        *string                    `json:"name" db:"name"`
+	Type        *string                    `json:"type" db:"type"`
+	Schema      []byte                     `json:"schema" db:"scheme"`
+	Payload     []byte                     `json:"payload" db:"payload"`
+	Description *string                    `json:"description" db:"description"`
+	Debug       *bool                      `json:"debug" db:"debug"`
+	Editor      *bool                      `json:"editor" db:"editor"`
+	Tags        []string                   `json:"tags" db:"tags"`
+	Note        *string                    `json:"note" db:"note"`
+	Modules     []*RoutingSchemaModuleItem `json:"modules" db:"modules"`
 }
 
 func (s *RoutingSchema) IsValid() AppError {
-	//FIXME
+	return validateRoutingSchemaModules(s.Modules)
+}
+
+func (in *RoutingSchemaPath) IsValid() AppError {
+	return validateRoutingSchemaModules(in.Modules)
+}
+
+func (s *RoutingSchema) ModulesToJson() string {
+	if s.Modules == nil {
+		return "[]"
+	}
+
+	b, _ := json.Marshal(s.Modules)
+
+	return string(b)
+}
+
+func validateRoutingSchemaModules(items []*RoutingSchemaModuleItem) AppError {
+	count := 0
+	ids := make(map[string]struct{})
+
+	addID := func(id string) AppError {
+		if id == "" {
+			return modulesError("id is required")
+		}
+
+		if _, ok := ids[id]; ok {
+			return modulesError(fmt.Sprintf("duplicate id %q", id))
+		}
+
+		ids[id] = struct{}{}
+		count++
+
+		if count > RoutingSchemaModulesLimit {
+			return modulesError(fmt.Sprintf("more than %d modules and groups", RoutingSchemaModulesLimit))
+		}
+
+		return nil
+	}
+
+	checkName := func(id, name string) AppError {
+		if name == "" {
+			return modulesError(fmt.Sprintf("name of %q is required", id))
+		}
+
+		if utf8.RuneCountInString(name) > RoutingSchemaModuleNameMaxLen {
+			return modulesError(fmt.Sprintf("name of %q is longer than %d", id, RoutingSchemaModuleNameMaxLen))
+		}
+
+		return nil
+	}
+
+	for i, item := range items {
+		if item == nil {
+			return modulesError("empty item")
+		}
+
+		if err := addID(item.Id); err != nil {
+			return err
+		}
+
+		if err := checkName(item.Id, item.Name); err != nil {
+			return err
+		}
+
+		switch item.Kind {
+		case RoutingSchemaModuleKindModule:
+			if item.Id == RoutingSchemaMainModuleId && i != 0 {
+				return modulesError("main module must be first")
+			}
+		case RoutingSchemaModuleKindGroup:
+			if item.Color == "" {
+				return modulesError(fmt.Sprintf("color of group %q is required", item.Id))
+			}
+
+			if len(item.Modules) == 0 {
+				return modulesError(fmt.Sprintf("group %q has no modules", item.Id))
+			}
+
+			for _, m := range item.Modules {
+				if m.Id == RoutingSchemaMainModuleId {
+					return modulesError("main module can't be grouped")
+				}
+
+				if err := addID(m.Id); err != nil {
+					return err
+				}
+
+				if err := checkName(m.Id, m.Name); err != nil {
+					return err
+				}
+			}
+		default:
+			return modulesError(fmt.Sprintf("unknown kind %q", item.Kind))
+		}
+	}
+
 	return nil
+}
+
+func modulesError(details string) AppError {
+	return NewBadRequestError("model.routing_schema.is_valid.modules.app_error", details)
 }
 
 func (s *RoutingSchema) Patch(in *RoutingSchemaPath) {
@@ -104,6 +246,10 @@ func (s *RoutingSchema) Patch(in *RoutingSchemaPath) {
 
 	if in.Tags != nil {
 		s.Tags = in.Tags
+	}
+
+	if in.Modules != nil {
+		s.Modules = in.Modules
 	}
 }
 

@@ -23,12 +23,12 @@ func NewSqlRoutingSchemaStore(sqlStore SqlStore) store.RoutingSchemaStore {
 func (s SqlRoutingSchemaStore) Create(ctx context.Context, scheme *model.RoutingSchema) (*model.RoutingSchema, model.AppError) {
 	var out *model.RoutingSchema
 	if err := s.GetMaster().WithContext(ctx).SelectOne(&out, `with s as (
-    insert into flow.acr_routing_scheme (domain_id, name, scheme, payload, type, created_at, created_by, updated_at, updated_by, debug, editor, tags)
-    values (:DomainId, :Name, :Scheme, :Payload, :Type, :CreatedAt, :CreatedBy, :UpdatedAt, :UpdatedBy, :Debug, :Editor, call_center.cc_array_merge(:Tags::varchar[], '{}'))
+    insert into flow.acr_routing_scheme (domain_id, name, scheme, payload, type, created_at, created_by, updated_at, updated_by, debug, editor, tags, modules)
+    values (:DomainId, :Name, :Scheme, :Payload, :Type, :CreatedAt, :CreatedBy, :UpdatedAt, :UpdatedBy, :Debug, :Editor, call_center.cc_array_merge(:Tags::varchar[], '{}'), :Modules::jsonb)
     returning *
 )
 select s.id, s.domain_id, s.name, s.created_at, call_center.cc_get_lookup(c.id, c.name) as created_by,
-    s.updated_at, call_center.cc_get_lookup(u.id, u.name) as updated_by, s.scheme as schema, s.payload, debug, s.type, s.editor
+    s.updated_at, call_center.cc_get_lookup(u.id, u.name) as updated_by, s.scheme as schema, s.payload, debug, s.type, s.editor, s.modules
 from s
     left join directory.wbt_user c on c.id = s.created_by
     left join directory.wbt_user u on u.id = s.updated_by`,
@@ -45,6 +45,7 @@ from s
 			"Debug":     scheme.Debug,
 			"Editor":    scheme.Editor,
 			"Tags":      pq.Array(scheme.Tags),
+			"Modules":   scheme.ModulesToJson(),
 		}); err != nil {
 		if isDuplicationViolationErrorCode(err) {
 			return nil, model.NewCustomCodeError("store.sql_routing_schema.save.valid.name", fmt.Sprintf("name=\"%v\" already exists", scheme.Name), extractCodeFromErr(err))
@@ -100,7 +101,8 @@ func (s SqlRoutingSchemaStore) Get(ctx context.Context, domainId, id int64) (*mo
        debug,
        editor,
        s.type,
-       s.tags
+       s.tags,
+       s.modules
 from flow.acr_routing_scheme s
          left join directory.wbt_user c on c.id = s.created_by
          left join directory.wbt_user u on u.id = s.updated_by
@@ -126,12 +128,13 @@ func (s SqlRoutingSchemaStore) Update(ctx context.Context, scheme *model.Routing
 		debug = :Debug,
 		editor = :Editor,
 		tags = call_center.cc_array_merge(:Tags::varchar[], '{}'),
-		note = :Note
+		note = :Note,
+		modules = :Modules::jsonb
     where s.id = :Id and s.domain_id = :Domain
     returning *
 )
 select s.id, s.domain_id, s.description, s.name, s.created_at, call_center.cc_get_lookup(c.id, c.name) as created_by,
-    s.updated_at, call_center.cc_get_lookup(u.id, u.name) as updated_by, s.scheme as schema, s.payload, s.debug, s.type, s.tags, s.editor
+    s.updated_at, call_center.cc_get_lookup(u.id, u.name) as updated_by, s.scheme as schema, s.payload, s.debug, s.type, s.tags, s.editor, s.modules
 from s
     left join directory.wbt_user c on c.id = s.created_by
     left join directory.wbt_user u on u.id = s.updated_by`, map[string]any{
@@ -148,6 +151,7 @@ from s
 		"Editor":      scheme.Editor,
 		"Tags":        pq.Array(scheme.Tags),
 		"Note":        scheme.Note,
+		"Modules":     scheme.ModulesToJson(),
 	})
 	if err != nil {
 		if isDuplicationViolationErrorCode(err) {
@@ -201,6 +205,59 @@ offset :Offset`
 	})
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_routing_schema.tag_list.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return res, nil
+}
+
+var routingSchemaModuleSort = order.New(order.Columns(map[string]string{
+	"name": "name",
+	"kind": "kind",
+}), order.WithDefaults(order.Field{Name: "name", Dir: order.Asc}))
+
+func (s SqlRoutingSchemaStore) SearchModules(ctx context.Context, domainId int64, search *model.SearchRoutingSchemaModule) ([]*model.RoutingSchemaModuleListItem, model.AppError) {
+	sort, err := routingSchemaModuleSort.SQL([]string{search.Sort})
+	if err != nil {
+		return nil, model.NewBadRequestError("sqlstore.flow_routing_scheme_store.search_modules", err.Error())
+	}
+
+	var res []*model.RoutingSchemaModuleListItem
+
+	q := `with s as (
+    select s.modules
+    from flow.acr_routing_scheme s
+    where s.id = :SchemaId
+        and s.domain_id = :DomainId
+),
+items as (
+    select i ->> 'id' as id, i ->> 'name' as name, i ->> 'kind' as kind, null::text as group_id
+    from s,
+         jsonb_array_elements(s.modules) i
+    union all
+    select m ->> 'id', m ->> 'name', 'module', g ->> 'id'
+    from s,
+         jsonb_array_elements(s.modules) g,
+         jsonb_array_elements(g -> 'modules') m
+    where g ->> 'kind' = 'group'
+)
+select id, name, kind, group_id
+from items
+where (:Q::varchar isnull or name ilike :Q::varchar)
+    and (:Kind::varchar isnull or kind = :Kind::varchar)
+order by %s, id
+limit :Limit
+offset :Offset`
+
+	_, err = s.GetReplica().WithContext(ctx).Select(&res, fmt.Sprintf(q, sort), map[string]any{
+		"DomainId": domainId,
+		"SchemaId": search.SchemaId,
+		"Q":        search.GetQ(),
+		"Kind":     search.Kind,
+		"Limit":    search.GetLimit(),
+		"Offset":   search.GetOffset(),
+	})
+	if err != nil {
+		return nil, model.NewCustomCodeError("store.sql_routing_schema.search_modules.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
 	return res, nil
