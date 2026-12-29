@@ -144,6 +144,9 @@ type SearchQueue struct {
 	TeamIds []int32
 	Tags    []string
 	Enabled *bool
+
+	ResourceIDs      []int64
+	ResourceGroupIDs []int64
 }
 
 type SearchQueueReportGeneral struct {
