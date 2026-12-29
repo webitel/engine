@@ -16,6 +16,8 @@ import (
 	sqloptions "github.com/webitel/engine/store/sql_options"
 )
 
+const missedCallFilter = `bridged_at isnull and direction = 'inbound' and not hide_missed is true and not parent_bridged`
+
 type SqlCallStore struct {
 	SqlStore
 }
@@ -384,7 +386,7 @@ func (s SqlCallStore) GetHistory(ctx context.Context, domainId int64, search *mo
 		and ( (:DurationFrom::int8 isnull or :DurationFrom::int8 = 0 or duration >= :DurationFrom ))
 		and ( (:DurationTo::int8 isnull or :DurationTo::int8 = 0 or duration <= :DurationTo ))
 		and (:Direction::varchar isnull or direction = :Direction )
-		and (:Missed::bool isnull or (:Missed and bridged_at isnull and (direction = 'inbound') and not hide_missed is true and not parent_bridged))
+		and (:Missed::bool isnull or (:Missed and ` + missedCallFilter + `))
 		and (:Tags::varchar[] isnull or (tags && :Tags))
 		and (:AmdAiResult::varchar[] isnull or amd_ai_result = any(lower(:AmdAiResult::varchar[]::text)::varchar[]))
   		and ( :TalkFrom::int isnull or talk_sec >= :TalkFrom::int )
@@ -608,7 +610,7 @@ func (s SqlCallStore) GetHistoryByGroups(ctx context.Context, domainId, userSupe
 	and ( (:DurationFrom::int8 isnull or :DurationFrom::int8 = 0 or duration >= :DurationFrom ))
 	and ( (:DurationTo::int8 isnull or :DurationTo::int8 = 0 or duration <= :DurationTo ))
 	and (:Direction::varchar isnull or direction = :Direction )
-	and (:Missed::bool isnull or (:Missed and bridged_at isnull and (direction = 'inbound') and not hide_missed is true and not parent_bridged))
+	and (:Missed::bool isnull or (:Missed and `+missedCallFilter+`))
 	and (:Tags::varchar[] isnull or (tags && :Tags))
 	and (:AmdAiResult::varchar[] isnull or amd_ai_result = any(lower(:AmdAiResult::varchar[]::text)::varchar[]))
   	and ( :TalkFrom::int isnull or talk_sec >= :TalkFrom::int )
