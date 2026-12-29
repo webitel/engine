@@ -31,8 +31,9 @@ require (
 	github.com/webitel/webitel-go-kit/infra/health v0.3.0
 	github.com/webitel/webitel-go-kit/infra/otel v0.6.0
 	github.com/webitel/webitel-go-kit/pkg/hostaddr v0.1.0
+	github.com/webitel/webitel-go-kit/pkg/logging v0.3.0
 	github.com/webitel/webitel-go-kit/pkg/sqlkit v0.1.1
-	github.com/webitel/wlog v0.0.0-20250325101442-de4f125c1ec7
+	github.com/webitel/wlog v0.0.0-20261222181624-3f8ba866b078
 	github.com/xuri/excelize/v2 v2.10.1
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.71.0
 	go.opentelemetry.io/otel v1.47.0
@@ -42,7 +43,7 @@ require (
 	go.uber.org/ratelimit v0.2.0
 	golang.org/x/net v0.59.0
 	golang.org/x/oauth2 v0.37.0
-	golang.org/x/sync v0.23.0
+	golang.org/x/sync v0.25.0
 	google.golang.org/api v0.278.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc
@@ -118,7 +119,6 @@ require (
 	github.com/webitel/crypto/cryptobox v0.3.0 // indirect
 	github.com/webitel/crypto/encoding/jsonc v0.1.0 // indirect
 	github.com/webitel/crypto/env v0.2.0 // indirect
-	github.com/webitel/webitel-go-kit/pkg/logging v0.1.0 // indirect
 	github.com/xuri/efp v0.0.1 // indirect
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	github.com/ziutek/mymysql v1.5.4 // indirect

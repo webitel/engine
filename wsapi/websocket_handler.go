@@ -3,12 +3,16 @@ package wsapi
 import (
 	"context"
 	"fmt"
-	"go.opentelemetry.io/otel/attribute"
+	"runtime/debug"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/webitel/wlog"
 
 	"github.com/webitel/engine/app"
 	"github.com/webitel/engine/model"
-	"github.com/webitel/wlog"
+	"github.com/webitel/engine/pkg/wbt/auth_manager"
 )
 
 func (api *API) ApiWebSocketHandler(wh func(context.Context, *app.WebConn, *model.WebSocketRequest) (map[string]interface{}, model.AppError)) webSocketHandler {
@@ -18,13 +22,27 @@ func (api *API) ApiAsyncWebSocketHandler(wh func(context.Context, *app.WebConn, 
 	return webSocketHandler{api.App, wh, true}
 }
 
+type sessionApp interface {
+	GetSessionWitchContext(ctx context.Context, token string) (*auth_manager.Session, model.AppError)
+	Tracer() *app.Tracer
+}
+
 type webSocketHandler struct {
-	app         *app.App
+	app         sessionApp
 	handlerFunc func(context.Context, *app.WebConn, *model.WebSocketRequest) (map[string]interface{}, model.AppError)
 	async       bool
 }
 
 func (wh webSocketHandler) ServeWebSocket(conn *app.WebConn, r *model.WebSocketRequest) {
+	defer func() {
+		if p := recover(); p != nil {
+			conn.Log().With(
+				wlog.String("method", r.Action),
+				wlog.String("stack", string(debug.Stack())),
+			).Error(fmt.Sprintf("websocket handler panic: %v", p))
+		}
+	}()
+
 	start := time.Now()
 	session, sessionErr := wh.app.GetSessionWitchContext(conn.Ctx, conn.GetSessionToken())
 	if sessionErr != nil {
@@ -54,7 +72,7 @@ func (wh webSocketHandler) ServeWebSocket(conn *app.WebConn, r *model.WebSocketR
 	var data map[string]interface{}
 	var err model.AppError
 
-	if data, err = wh.handlerFunc(ctx, conn, r); err != nil {
+	if data, err = wh.call(ctx, conn, r); err != nil {
 		conn.Log().With(
 			wlog.String("method", r.Action),
 			wlog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
@@ -73,6 +91,22 @@ func (wh webSocketHandler) ServeWebSocket(conn *app.WebConn, r *model.WebSocketR
 	).Debug("send response action " + r.Action)
 
 	conn.Send <- resp
+}
+
+// call runs the handler and turns its panic into an error for the client
+func (wh webSocketHandler) call(ctx context.Context, conn *app.WebConn, r *model.WebSocketRequest) (data map[string]any, err model.AppError) {
+	defer func() {
+		if p := recover(); p != nil {
+			conn.Log().With(
+				wlog.String("method", r.Action),
+				wlog.String("stack", string(debug.Stack())),
+			).Error(fmt.Sprintf("websocket handler panic: %v", p))
+
+			err = model.NewInternalError("api.websocket_handler.panic.app_error", "")
+		}
+	}()
+
+	return wh.handlerFunc(ctx, conn, r)
 }
 
 func NewInvalidWebSocketParamError(action string, name string) model.AppError {

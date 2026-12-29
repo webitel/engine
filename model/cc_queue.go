@@ -144,6 +144,9 @@ type SearchQueue struct {
 	TeamIds []int32
 	Tags    []string
 	Enabled *bool
+
+	ResourceIDs      []int64
+	ResourceGroupIDs []int64
 }
 
 type SearchQueueReportGeneral struct {
@@ -399,7 +402,11 @@ func (q *Queue) prepareProgressiveCount() AppError {
 		progessiveCount = QueueDefaultProgressiveCountValue
 	}
 
-	q.Payload[QueuePayloadProgressiveCountKey] = max(progessiveCount, QueueDefaultProgressiveCountValue)
+	if progessiveCount <= 0 {
+		progessiveCount = QueueDefaultProgressiveCountValue
+	}
+
+	q.Payload[QueuePayloadProgressiveCountKey] = progessiveCount
 
 	return nil
 }
@@ -462,7 +469,11 @@ func (q *Queue) validateMaxAgentLines() AppError {
 		return nil
 	}
 
-	q.Payload[QueuePayloadMaxAgentLineKey] = max(maxAgentLines, QueueDefaultMaxAgentLine)
+	if maxAgentLines <= 0 {
+		maxAgentLines = QueueDefaultMaxAgentLine
+	}
+
+	q.Payload[QueuePayloadMaxAgentLineKey] = maxAgentLines
 
 	return nil
 }

@@ -61,6 +61,7 @@ func (api *outboundResource) CreateOutboundResource(ctx context.Context, in *eng
 			CidType:          in.GetParameters().GetCidType(),
 			IgnoreEarlyMedia: in.GetParameters().GetIgnoreEarlyMedia(),
 		},
+		Type: outboundResourceTypeFromProto(in.GetType()),
 	}
 
 	if in.Gateway != nil {
@@ -209,6 +210,7 @@ func (api *outboundResource) UpdateOutboundResource(ctx context.Context, in *eng
 			CidType:          in.GetParameters().GetCidType(),
 			IgnoreEarlyMedia: in.GetParameters().GetIgnoreEarlyMedia(),
 		},
+		Type: outboundResourceTypeFromProto(in.GetType()),
 	}
 
 	if in.Gateway != nil {
@@ -276,6 +278,10 @@ func (api *outboundResource) PatchOutboundResource(ctx context.Context, in *engi
 			patch.Description = model.NewString(in.Description)
 		case "failure_dial_delay":
 			patch.FailureDialDelay = &in.FailureDialDelay
+		case "type":
+			patch.Type = model.NewString(outboundResourceTypeFromProto(in.GetType()))
+		case "gateway", "gateway.id":
+			patch.Gateway = GetLookup(in.Gateway)
 		}
 	}
 
@@ -591,6 +597,24 @@ func toEngineResourceDisplay(src *model.ResourceDisplay) *engine.ResourceDisplay
 	}
 }
 
+// outboundResourceTypeFromProto: [type_unspecified] is the [gateway] (default).
+func outboundResourceTypeFromProto(t engine.OutboundResourceType) string {
+	if t == engine.OutboundResourceType_type_unspecified {
+		return model.OutboundResourceTypeGateway
+	}
+
+	return t.String()
+}
+
+// outboundResourceTypeToProto never returns [type_unspecified]: an unknown or empty type is the [gateway].
+func outboundResourceTypeToProto(t string) engine.OutboundResourceType {
+	if v, ok := engine.OutboundResourceType_value[t]; ok && v != int32(engine.OutboundResourceType_type_unspecified) {
+		return engine.OutboundResourceType(v)
+	}
+
+	return engine.OutboundResourceType_gateway
+}
+
 func transformOutboundResource(src *model.OutboundCallResource) *engine.OutboundResource {
 	res := &engine.OutboundResource{
 		Id:                    src.Id,
@@ -617,6 +641,7 @@ func transformOutboundResource(src *model.OutboundCallResource) *engine.Outbound
 			CidType:          src.Parameters.CidType,
 			IgnoreEarlyMedia: src.Parameters.IgnoreEarlyMedia,
 		},
+		Type: outboundResourceTypeToProto(src.Type),
 	}
 
 	if src.Gateway != nil {

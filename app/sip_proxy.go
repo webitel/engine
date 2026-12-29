@@ -1,8 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"github.com/webitel/engine/model"
+	"github.com/webitel/wlog"
 	"golang.org/x/net/websocket"
 )
 
@@ -21,7 +21,7 @@ func NewSipProxy(sock *WebConn) *SipProxy {
 	}
 	ws, err := websocket.Dial("ws://192.168.177.13:5080", "sip", "http://localhost/")
 	if err != nil {
-		fmt.Println("Error ", err.Error())
+		wlog.Error("connecting to sip proxy", wlog.Err(err))
 		return nil
 	}
 
@@ -37,7 +37,6 @@ func NewSipProxy(sock *WebConn) *SipProxy {
 
 			e := model.NewWebSocketEvent("sip")
 			e.Add("data", string(msg[:n]))
-			fmt.Println("rec:\n", string(msg))
 			p.sock.Send <- e
 		}
 	}()
@@ -46,6 +45,5 @@ func NewSipProxy(sock *WebConn) *SipProxy {
 }
 
 func (p *SipProxy) Send(data []byte) {
-	fmt.Println("send:\n", string(data))
 	p.conn.Write(data)
 }

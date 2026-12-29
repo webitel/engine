@@ -7,6 +7,7 @@ import (
 	"github.com/webitel/engine/gen/cc"
 	"github.com/webitel/engine/model"
 	"github.com/webitel/wlog"
+	"golang.org/x/sync/errgroup"
 )
 
 func (app *App) resolveCommunicationTypeChannels(
@@ -360,10 +361,47 @@ func (app *App) DirectAgentToMember(domainId, memberId int64, communicationId in
 	return attemptId, nil
 }
 
-func (app *App) ListOfflineQueueForAgent(ctx context.Context, domainId int64, search *model.SearchOfflineQueueMembers) ([]*model.OfflineMember, bool, model.AppError) {
-	list, err := app.Store.Member().ListOfflineQueueForAgent(ctx, domainId, search)
-	if err != nil {
-		return nil, false, err
+func (app *App) ListOfflineQueueForAgent(
+	ctx context.Context,
+	domainID int64,
+	search *model.SearchOfflineQueueMembers,
+) ([]*model.OfflineMember, bool, int64, model.AppError) {
+	var (
+		list  []*model.OfflineMember
+		total int64
+	)
+
+	eg, egCtx := errgroup.WithContext(ctx)
+	eg.Go(func() error {
+		l, err := app.Store.Member().ListOfflineQueueForAgent(egCtx, domainID, search)
+		if err != nil {
+			return err
+		}
+
+		list = l
+
+		return nil
+	})
+
+	if search.HasTotal() {
+		eg.Go(func() error {
+			cnt, err := app.Store.Member().CountOfflineQueueForAgent(egCtx, domainID, search)
+			if err != nil {
+				return err
+			}
+
+			total = cnt
+
+			return nil
+		})
+	}
+
+	if err := eg.Wait(); err != nil {
+		if appErr, ok := err.(model.AppError); ok {
+			return nil, false, 0, appErr
+		}
+
+		return nil, false, 0, model.NewCustomCodeError("app.cc_member.list_offline_queue_for_agent.app_error", err.Error(), http.StatusInternalServerError)
 	}
 
 	search.RemoveLastElemIfNeed(&list)
@@ -374,7 +412,7 @@ func (app *App) ListOfflineQueueForAgent(ctx context.Context, domainId int64, se
 		}
 	}
 
-	return list, search.EndOfList(), nil
+	return list, search.EndOfList(), total, nil
 }
 
 func (app *App) ReportingAttempt(

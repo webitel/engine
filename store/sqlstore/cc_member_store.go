@@ -10,10 +10,12 @@ import (
 
 	"github.com/go-gorp/gorp"
 	"github.com/lib/pq"
-	"github.com/webitel/engine/model"
-	"github.com/webitel/engine/store"
+
 	"github.com/webitel/webitel-go-kit/pkg/sqlkit/order"
 	"github.com/webitel/wlog"
+
+	"github.com/webitel/engine/model"
+	"github.com/webitel/engine/store"
 )
 
 type SqlMemberStore struct {
@@ -46,7 +48,7 @@ func (s SqlMemberStore) Create(ctx context.Context, domainId int64, member *mode
 			left join call_center.cc_bucket qb on m.bucket_id = qb.id
 			left join call_center.cc_skill cs on m.skill_id = cs.id
 			left join call_center.cc_agent_list agn on m.agent_id = agn.id`,
-		map[string]interface{}{
+		map[string]any{
 			"DomainId":       domainId,
 			"QueueId":        member.QueueId,
 			"Priority":       member.Priority,
@@ -70,7 +72,8 @@ func (s SqlMemberStore) BulkCreate(ctx context.Context, domainId, queueId int64,
 	var err error
 	var stmp *sql.Stmt
 	var tx *gorp.Transaction
-	var bulkCount = 5000
+
+	bulkCount := 5000
 
 	if v, appE := s.SystemSettings().ValueByName(ctx, domainId, model.SysNameMemberInsertChunkSize); appE == nil && v != nil && v.Int() != nil {
 		bulkCount = *v.Int()
@@ -86,7 +89,6 @@ func (s SqlMemberStore) BulkCreate(ctx context.Context, domainId, queueId int64,
 
 	tableName := fmt.Sprintf("cc_member_tmp_%d", model.GetMillis())
 	_, err = tx.WithContext(ctx).Exec("CREATE temp table " + tableName + " ON COMMIT DROP as table call_center.cc_member with no data")
-
 	if err != nil {
 		if tx != nil {
 			tx.Rollback()
@@ -119,7 +121,6 @@ func (s SqlMemberStore) BulkCreate(ctx context.Context, domainId, queueId int64,
 	if err != nil {
 		goto _error
 	} else {
-
 		for i := 0; ; i += bulkCount {
 			chunk := make([]int64, 0, bulkCount)
 
@@ -132,10 +133,9 @@ func (s SqlMemberStore) BulkCreate(ctx context.Context, domainId, queueId int64,
             offset `+strconv.Itoa(i)+`
 			returning id
 		)
-		select id from i`, map[string]interface{}{
+		select id from i`, map[string]any{
 				"DomainId": domainId,
 			})
-
 			if err != nil {
 				goto _error
 			}
@@ -188,59 +188,170 @@ var memberSort = order.New(order.Columns(map[string]string{
 
 func getMemberSortClause(sort string) (string, error) { return memberSort.SQL([]string{sort}) }
 
-// memberSearchFilters is the shared WHERE of SearchMembers and GetMaxCommunicationsCount, so both see the same rows.
-const memberSearchFilters = `m.domain_id = :Domain::int8
-                  and (:Ids::int8[] isnull or m.id = any (:Ids::int8[]))
-				  and (:Variables::jsonb isnull or variables @> :Variables::jsonb)
-                  and (:QueueIds::int4[] isnull or m.queue_id = any (:QueueIds::int4[]))
-                  and (:QueueId::int4 isnull or m.queue_id = :QueueId::int4)
-                  and (:BucketIds::int4[] isnull or m.bucket_id = any (:BucketIds::int4[]))
-                  and (:Destination::varchar isnull or
-                       m.search_destinations && array [:Destination::varchar]::varchar[])
-
-                  and (:CreatedFrom::timestamptz isnull or m.created_at >= :CreatedFrom::timestamptz)
-                  and (:CreatedTo::timestamptz isnull or created_at <= :CreatedTo::timestamptz)
-
-                  and (:OfferingFrom::timestamptz isnull or m.ready_at >= :OfferingFrom::timestamptz)
-                  and (:OfferingTo::timestamptz isnull or m.ready_at <= :OfferingTo::timestamptz)
-
-                  and (:PriorityFrom::int isnull or m.priority >= :PriorityFrom::int)
-                  and (:PriorityTo::int isnull or m.priority <= :PriorityTo::int)
-                  and (:AttemptsFrom::int isnull or m.attempts >= :AttemptsFrom::int)
-                  and (:AttemptsTo::int isnull or m.attempts <= :AttemptsTo::int)
-
-                  and (:AgentIds::int4[] isnull or m.agent_id = any (:AgentIds::int4[]))
-
-                  and (:StopCauses::varchar[] isnull or m.stop_cause = any (:StopCauses::varchar[]))
-                  and (:Name::varchar isnull or m.name ilike :Name::varchar)
-                  and (:Q::varchar isnull or
-                       (m.name ~~ :Q::varchar or
-                        m.search_destinations && array [replace(rtrim(:Q::varchar, '%'), '\', '')]::varchar[]))`
-
 // todo fix deprecated fields
 
-func (s SqlMemberStore) SearchMembers(ctx context.Context, domainId int64, search *model.SearchMemberRequest) ([]*model.Member, model.AppError) {
-	var members []*model.Member
+func buildSearchMembersFilter(domainID int64, s *model.SearchMemberRequest) (string, map[string]any) {
+	q := []string{"m.domain_id = :DomainID"}
+	p := map[string]any{
+		"DomainID": domainID,
+	}
 
-	order, err := getMemberSortClause(model.MemberDeprecatedField(search.Sort))
+	if len(s.Ids) > 0 {
+		p["IDs"] = pq.Array(s.Ids)
+
+		q = append(q, "m.id = any(:IDs::int8[])")
+	}
+
+	if vars := s.Variables.ToSafeJson(); vars != nil {
+		p["Variables"] = vars
+
+		q = append(q, "m.variables @> :Variables::jsonb")
+	}
+
+	if len(s.QueueIds) > 0 {
+		p["QueueIDs"] = pq.Array(s.QueueIds)
+
+		q = append(q, "m.queue_id = any(:QueueIDs::int4[])")
+	}
+
+	if s.QueueId != nil && *s.QueueId > 0 {
+		p["QueueID"] = *s.QueueId
+
+		q = append(q, "m.queue_id = :QueueID::int4")
+	}
+
+	if len(s.BucketIds) > 0 {
+		p["BucketIDs"] = pq.Array(s.BucketIds)
+
+		q = append(q, "m.bucket_id = any(:BucketIDs::int4[])")
+	}
+
+	if s.Destination != nil && *s.Destination != "" {
+		p["Destination"] = *s.Destination
+
+		q = append(q, "m.search_destinations && array [:Destination::varchar]::varchar[]")
+	}
+
+	if from := model.GetBetweenFromTime(s.CreatedAt); from != nil {
+		p["CreatedFrom"] = from
+
+		q = append(q, "m.created_at >= :CreatedFrom::timestamptz")
+	}
+
+	if to := model.GetBetweenToTime(s.CreatedAt); to != nil {
+		p["CreatedTo"] = to
+
+		q = append(q, "m.created_at <= :CreatedTo::timestamptz")
+	}
+
+	if offFrom := model.GetBetweenFromTime(s.OfferingAt); offFrom != nil {
+		p["OfferingFrom"] = offFrom
+
+		q = append(q, "m.ready_at >= :OfferingFrom::timestamptz")
+	}
+
+	if offTo := model.GetBetweenToTime(s.OfferingAt); offTo != nil {
+		p["OfferingTo"] = offTo
+
+		q = append(q, "m.ready_at <= :OfferingTo::timestamptz")
+	}
+
+	if prioFrom := model.GetBetweenFrom(s.Priority); prioFrom != nil {
+		p["PriorityFrom"] = prioFrom
+
+		q = append(q, "m.priority >= :PriorityFrom::int")
+	}
+
+	if prioTo := model.GetBetweenTo(s.Priority); prioTo != nil {
+		p["PriorityTo"] = prioTo
+
+		q = append(q, "m.priority <= :PriorityTo::int")
+	}
+
+	if attFrom := model.GetBetweenFrom(s.Attempts); attFrom != nil {
+		p["AttemptsFrom"] = attFrom
+
+		q = append(q, "m.attempts >= :AttemptsFrom::int")
+	}
+
+	if attTo := model.GetBetweenTo(s.Attempts); attTo != nil {
+		p["AttemptsTo"] = attTo
+
+		q = append(q, "m.attempts <= :AttemptsTo::int")
+	}
+
+	if len(s.AgentIds) > 0 {
+		p["AgentIDs"] = pq.Array(s.AgentIds)
+
+		q = append(q, "m.agent_id = any (:AgentIDs::int4[])")
+	}
+
+	if len(s.StopCauses) > 0 {
+		p["StopCauses"] = pq.Array(s.StopCauses)
+
+		q = append(q, "m.stop_cause = any (:StopCauses::varchar[])")
+	}
+
+	if s.Name != nil && *s.Name != "" {
+		p["Name"] = *s.Name
+
+		q = append(q, "m.name ilike :Name::varchar")
+	}
+
+	if search := s.GetQ(); search != nil {
+		p["Q"] = search
+
+		q = append(q, `(m.name ~~ :Q::varchar or m.search_destinations && array [replace(rtrim(:Q::varchar, '%'), '\', '')]::varchar[])`)
+	}
+
+	return strings.Join(q, "\n and "), p
+}
+
+func (s SqlMemberStore) SearchMembers(ctx context.Context, domainID int64, search *model.SearchMemberRequest) ([]*model.Member, model.AppError) {
+	orderSQL, err := getMemberSortClause(model.MemberDeprecatedField(search.Sort))
 	if err != nil {
 		return nil, model.NewCustomCodeError("sqlstore.cc_member_store.search_members.sort", err.Error(), http.StatusBadRequest)
 	}
 
 	fields := GetFields(model.MemberDeprecatedFields(search.Fields), model.Member{})
+	filters, args := buildSearchMembersFilter(domainID, search)
+	args["Limit"] = search.GetLimit()
+	args["Offset"] = search.GetOffset()
 
-	query := `with result as materialized (select m.id, row_number() over ( order by ` + order + ` ) rn
-                from call_center.cc_member m
-                where ` + memberSearchFilters + `
-                order by ` + order + `
-                limit :Limit offset :Offset )
-   , comm as materialized(select c.id, json_build_object('id', c.id, 'name', c.name)::jsonb j
+	var first string
+	if search.Destination != nil && *search.Destination != "" {
+		first = `cand as materialized (
+            select m.id
+            from call_center.cc_member as m
+            where ` + filters + `
+        ),
+        result as materialized (
+            select m.id, row_number() over (order by ` + orderSQL + `) rn
+            from cand
+            inner join call_center.cc_member as m on m.id = cand.id
+            order by ` + orderSQL + `
+            limit :Limit offset :Offset
+        )`
+	} else {
+		first = `result as materialized (
+            select m.id, row_number() over (order by ` + orderSQL + `) rn
+            from call_center.cc_member m
+            where ` + filters + `
+            order by ` + orderSQL + `
+            limit :Limit offset :Offset
+        )`
+	}
+
+	query := `with ` + first + `,
+   comm as materialized (select c.id, json_build_object('id', c.id, 'name', c.name)::jsonb j
               from call_center.cc_communication c
-              where c.domain_id = :Domain)
-   , resources as materialized(select r.id, json_build_object('id', r.id, 'name', r.name)::jsonb j
+              where c.domain_id = :DomainID
+    ),
+   resources as materialized (select r.id, json_build_object('id', r.id, 'name', r.name)::jsonb j
                    from call_center.cc_outbound_resource r
-                   where r.domain_id = :Domain)
-   , list as materialized (select m.id,
+                   where r.domain_id = :DomainID
+    ),
+   list as materialized (select m.id,
                                   call_center.cc_member_destination_views_to_json(array(select (xid::int2,
                                                                                                 x ->> 'destination',
                                                                                                 resources.j,
@@ -272,7 +383,7 @@ func (s SqlMemberStore) SearchMembers(ctx context.Context, domainId int64, searc
                                   m.attempts,
                                   call_center.cc_get_lookup(a.id, coalesce(agn.name::varchar, agn.username::varchar)::varchar) agent,
                                   call_center.cc_get_lookup(cs.id, cs.name::varchar)                                                                                    skill,
-                                  exists(select 1 from call_center.cc_member_attempt a where a.member_id = m.id for update of a skip locked ) as                                                     reserved
+                                  exists(select 1 from call_center.cc_member_attempt a where a.member_id = m.id for update of a skip locked ) as                        reserved
                            from result
 									inner join call_center.cc_member m on result.id = m.id
                                     left join call_center.cc_queue cq on cq.id = m.queue_id
@@ -284,56 +395,35 @@ func (s SqlMemberStore) SearchMembers(ctx context.Context, domainId int64, searc
                            order by result.rn)
 	select ` + strings.Join(fields, " ,") + ` from list`
 
-	params := memberSearchParams(domainId, search)
-	params["Limit"] = search.GetLimit()
-	params["Offset"] = search.GetOffset()
-
-	if _, err := s.GetMaster().WithContext(ctx).Select(&members, query, params); err != nil {
-		return nil, model.NewInternalError("store.sql_member.get_all.app_error", err.Error())
-	} else {
-		return members, nil
+	var members []*model.Member
+	if _, err := s.GetMaster().WithContext(ctx).Select(&members, query, args); err != nil {
+		return nil, model.NewCustomCodeError("store.sql_member.get_all.app_error", err.Error(), extractCodeFromErr(err))
 	}
-}
 
-func memberSearchParams(domainId int64, search *model.SearchMemberRequest) map[string]interface{} {
-	return map[string]interface{}{
-		"Domain":    domainId,
-		"Q":         search.GetQ(),
-		"Variables": search.Variables.ToSafeJson(),
-
-		"Ids":         pq.Array(search.Ids),
-		"QueueIds":    pq.Array(search.QueueIds),
-		"BucketIds":   pq.Array(search.BucketIds),
-		"AgentIds":    pq.Array(search.AgentIds),
-		"Destination": search.Destination,
-		"QueueId":     search.QueueId,
-
-		"CreatedFrom":  model.GetBetweenFromTime(search.CreatedAt),
-		"CreatedTo":    model.GetBetweenToTime(search.CreatedAt),
-		"OfferingFrom": model.GetBetweenFromTime(search.OfferingAt),
-		"OfferingTo":   model.GetBetweenToTime(search.OfferingAt),
-
-		"PriorityFrom": model.GetBetweenFrom(search.Priority),
-		"PriorityTo":   model.GetBetweenTo(search.Priority),
-		"AttemptsFrom": model.GetBetweenFrom(search.Attempts),
-		"AttemptsTo":   model.GetBetweenTo(search.Attempts),
-
-		"StopCauses": pq.Array(search.StopCauses),
-		"Name":       search.Name,
-	}
+	return members, nil
 }
 
 // GetMaxCommunicationsCount returns the biggest number of communications among members matching the search filters.
-func (s SqlMemberStore) GetMaxCommunicationsCount(ctx context.Context, domainId int64, search *model.SearchMemberRequest) (int, model.AppError) {
-	count, err := s.GetMaster().WithContext(ctx).SelectInt(`select coalesce(max(case when jsonb_typeof(m.communications) = 'array'
-                                      then jsonb_array_length(m.communications) end), 0)
-from call_center.cc_member m
-where `+memberSearchFilters, memberSearchParams(domainId, search))
+func (s SqlMemberStore) GetMaxCommunicationsCount(
+	ctx context.Context,
+	domainID int64,
+	search *model.SearchMemberRequest,
+) (int, model.AppError) {
+	filters, args := buildSearchMembersFilter(domainID, search)
+
+	cnt, err := s.GetReplica().WithContext(ctx).SelectInt(`
+		select
+			coalesce(max(
+				case when jsonb_typeof("m"."communications") = 'array' then jsonb_array_length("m"."communications") end
+			), 0)
+		from "call_center"."cc_member" as "m"
+		where
+	`+filters, args)
 	if err != nil {
-		return 0, model.NewInternalError("store.sql_member.get_max_communications.app_error", err.Error())
+		return 0, model.NewCustomCodeError("store.sql_member.get_max_communications.app_error", err.Error(), extractCodeFromErr(err))
 	}
 
-	return int(count), nil
+	return int(cnt), nil
 }
 
 func (s SqlMemberStore) Get(ctx context.Context, domainId, queueId, id int64) (*model.Member, model.AppError) {
@@ -347,7 +437,7 @@ func (s SqlMemberStore) Get(ctx context.Context, domainId, queueId, id int64) (*
 			left join call_center.cc_agent a on m.agent_id = a.id
 			left join directory.wbt_user agn on agn.id = a.user_id
 		    left join call_center.cc_skill cs on m.skill_id = cs.id
-	where m.id = :Id and m.queue_id = :QueueId and exists(select 1 from call_center.cc_queue q where q.id = :QueueId and q.domain_id = :DomainId)`, map[string]interface{}{
+	where m.id = :Id and m.queue_id = :QueueId and exists(select 1 from call_center.cc_queue q where q.id = :QueueId and q.domain_id = :DomainId)`, map[string]any{
 		"Id":       id,
 		"DomainId": domainId,
 		"QueueId":  queueId,
@@ -409,7 +499,7 @@ from m
               from call_center.cc_member_attempt a
               where a.member_id = m.id and a.leaving_at isnull
               limit 1
-    ) ac on true`, map[string]interface{}{
+    ) ac on true`, map[string]any{
 		"Priority":       member.Priority,
 		"ExpireAt":       member.ExpireAt,
 		"Variables":      member.Variables.ToJson(),
@@ -428,7 +518,7 @@ from m
 	})
 	if err != nil {
 		code := extractCodeFromErr(err)
-		if code == http.StatusNotFound { //todo
+		if code == http.StatusNotFound { // todo
 			return nil, model.NewBadRequestError("store.sql_member.update.lock", fmt.Sprintf("Id=%v, %s", member.Id, err.Error()))
 		}
 
@@ -444,12 +534,11 @@ from call_center.cc_member c
 where c.id = :Id
   and c.queue_id = :QueueId
   and not exists(select 1 from call_center.cc_member_attempt a where not :Force::bool and a.member_id = c.id and a.state != 'leaving' for update)`,
-		map[string]interface{}{
+		map[string]any{
 			"Id":      id,
 			"QueueId": queueId,
 			"Force":   force,
 		})
-
 	if err != nil {
 		return model.NewCustomCodeError("store.sql_member.delete.app_error", fmt.Sprintf("Id=%v, %s", id, err.Error()), extractCodeFromErr(err))
 	}
@@ -466,7 +555,7 @@ where c.id = :Id
 	return nil
 }
 
-func (s SqlMemberStore) multiDelete(ctx context.Context, sort, limit string, filters map[string]interface{}) ([]*model.Member, error) {
+func (s SqlMemberStore) multiDelete(ctx context.Context, sort, limit string, filters map[string]any) ([]*model.Member, error) {
 	var res []*model.Member
 
 	_, err := s.GetMaster().WithContext(ctx).Select(&res, `with m as (
@@ -518,7 +607,7 @@ select m.id,  m.stop_at, m.stop_cause, m.attempts, m.last_hangup_at, m.created_a
 	return res, err
 }
 
-func (s SqlMemberStore) multiDeleteWithoutResult(ctx context.Context, sort, limit string, filters map[string]interface{}) error {
+func (s SqlMemberStore) multiDeleteWithoutResult(ctx context.Context, sort, limit string, filters map[string]any) error {
 	_, err := s.GetMaster().WithContext(ctx).Exec(`
 delete from call_center.cc_member m
     where m.id in (
@@ -714,7 +803,6 @@ where m2.id = x.id`, map[string]any{
 		"CreatedAtTo":   model.GetBetweenToTime(req.CreatedAt),
 		"Q":             model.ReplaceWebSearch(req.Q),
 	})
-
 	if err != nil {
 		return 0, model.NewCustomCodeError("store.sql_member.reset.app_error", fmt.Sprintf("QueueId=%v, %s", req.QueueId, err.Error()), extractCodeFromErr(err))
 	}
@@ -730,7 +818,7 @@ where m2.id = x.id`, map[string]any{
 func (s SqlMemberStore) SearchAttemptsHistory(ctx context.Context, domainId int64, search *model.SearchAttempts) ([]*model.AttemptHistory, model.AppError) {
 	var att []*model.AttemptHistory
 
-	f := map[string]interface{}{
+	f := map[string]any{
 		"Domain":          domainId,
 		"Q":               search.GetQ(),
 		"Limit":           search.GetLimit(),
@@ -790,7 +878,7 @@ func (s SqlMemberStore) SearchAttemptsHistory(ctx context.Context, domainId int6
 func (s SqlMemberStore) SearchAttempts(ctx context.Context, domainId int64, search *model.SearchAttempts) ([]*model.Attempt, model.AppError) {
 	var att []*model.Attempt
 
-	f := map[string]interface{}{
+	f := map[string]any{
 		"Domain":       domainId,
 		"Q":            search.GetQ(),
 		"Limit":        search.GetLimit(),
@@ -875,6 +963,27 @@ func offlineMembersScanLimit(search *model.SearchOfflineQueueMembers) int {
 	return offlineMembersMaxScan
 }
 
+func (s SqlMemberStore) CountOfflineQueueForAgent(ctx context.Context, domainID int64, search *model.SearchOfflineQueueMembers) (int64, model.AppError) {
+	const stmt = `
+		select count(*)
+		from "call_center"."cc_offline_members_ids"(:DomainID::bigint, :AgentID::integer, :MaxScan::integer) as "t"(id)
+		inner join "call_center"."cc_member" as "m" on "m"."id" = "t"."id"
+		where (:Q::text is null or "m"."name" ilike :Q::text);
+	`
+
+	total, err := s.GetMaster().WithContext(ctx).SelectInt(stmt, map[string]any{
+		"DomainID": domainID,
+		"AgentID":  search.AgentId,
+		"MaxScan":  offlineMembersMaxScan,
+		"Q":        search.GetQ(),
+	})
+	if err != nil {
+		return 0, model.NewCustomCodeError("store.sql_member.count_offline_queue_for_agent.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return total, nil
+}
+
 func (s SqlMemberStore) ListOfflineQueueForAgent(ctx context.Context, domainId int64, search *model.SearchOfflineQueueMembers) ([]*model.OfflineMember, model.AppError) {
 	var att []*model.OfflineMember
 
@@ -935,7 +1044,6 @@ limit :Limit::int offset :Offset::int`
 		"Limit":   search.GetLimit(),
 		"Offset":  search.GetOffset(),
 	})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.list_offline_queue.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -944,9 +1052,7 @@ limit :Limit::int offset :Offset::int`
 }
 
 func (s SqlMemberStore) ResetActiveMemberAttempts(ctx context.Context, payload *model.ResetActiveMemberAttempts) ([]*model.MemberAttempt, model.AppError) {
-	var (
-		res []*model.MemberAttempt
-	)
+	var res []*model.MemberAttempt
 	if payload == nil {
 		return nil, model.NewBadRequestError("store.sql_member.reset_active_call_attempts.check_args.payload.app_error", "payload required")
 	}
@@ -971,13 +1077,12 @@ func (s SqlMemberStore) ResetActiveMemberAttempts(ctx context.Context, payload *
 					 and channel = ANY(:Types)
 					and now() - joined_at > (:Interval || ' min')::interval
 					returning id, node_id as node`,
-		map[string]interface{}{
+		map[string]any{
 			"Result":   payload.Result,
 			"DomainId": payload.DomainId,
 			"Interval": payload.IdleForMinutes,
 			"Types":    pq.Array(payload.AttemptTypes),
 		})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.reset_active_call_attempts.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -988,10 +1093,9 @@ func (s SqlMemberStore) ResetActiveMemberAttempts(ctx context.Context, payload *
 func (s SqlMemberStore) GetAppointmentWidget(ctx context.Context, uri string) (*model.AppointmentWidget, model.AppError) {
 	var widget *model.AppointmentWidget
 	err := s.GetReplica().WithContext(ctx).SelectOne(&widget, `select profile, list
-from call_center.appointment_widget(:Uri::varchar)`, map[string]interface{}{
+from call_center.appointment_widget(:Uri::varchar)`, map[string]any{
 		"Uri": uri,
 	})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.appointment.widget.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -1015,12 +1119,11 @@ func (s SqlMemberStore) GetAppointment(ctx context.Context, memberId, domainID, 
 	tz.sys_name as timezone
 from call_center.cc_member m
 	left join flow.calendar_timezones tz on tz.id = m.timezone_id
-where m.id = :Id and m.domain_id = :DomainID and m.queue_id = :QueueID and m.stop_at isnull and m.stop_cause isnull`, map[string]interface{}{
+where m.id = :Id and m.domain_id = :DomainID and m.queue_id = :QueueID and m.stop_at isnull and m.stop_cause isnull`, map[string]any{
 		"Id":       memberId,
 		"DomainID": domainID,
 		"QueueID":  queueID,
 	})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.appointment.get.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -1053,7 +1156,7 @@ returning call_center.cc_member.id,
     call_center.cc_member.name,
     call_center.cc_member.communications[0]->>'destination' as destination,
 	coalesce(call_center.cc_member.import_id, '') as import_id,
-    call_center.cc_member.variables`, map[string]interface{}{
+    call_center.cc_member.variables`, map[string]any{
 		"Destination": app.Destination,
 		"TypeId":      profile.CommunicationTypeId,
 		"TimezoneId":  profile.TimezoneId,
@@ -1066,7 +1169,6 @@ returning call_center.cc_member.id,
 		"Ip":          app.Ip,
 		"TzName":      profile.Timezone,
 	})
-
 	if err != nil {
 		return nil, model.NewCustomCodeError("store.sql_member.appointment.create.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -1083,7 +1185,6 @@ where (id, domain_id) = (:Id, :DomainID) and stop_at is null`, map[string]any{
 		"DomainID": domainID,
 		"Result":   reason,
 	})
-
 	if err != nil {
 		return model.NewCustomCodeError("store.sql_member.appointment.cancel.app_error", err.Error(), extractCodeFromErr(err))
 	}
@@ -1094,7 +1195,7 @@ where (id, domain_id) = (:Id, :DomainID) and stop_at is null`, map[string]any{
 func (s SqlMemberStore) QueueId(ctx context.Context, domainId, memberId int64) (int64, model.AppError) {
 	queueId, err := s.GetMaster().WithContext(ctx).SelectInt(`select queue_id
 from call_center.cc_member
-where id = :Id::int8 and domain_id = :DomainId::int8`, map[string]interface{}{
+where id = :Id::int8 and domain_id = :DomainId::int8`, map[string]any{
 		"Id":       memberId,
 		"DomainId": domainId,
 	})
@@ -1113,7 +1214,7 @@ func (s SqlMemberStore) AttemptAgentUserId(ctx context.Context, domainId, attemp
 	userId, err := s.GetMaster().WithContext(ctx).SelectNullInt(`select ag.user_id
 from call_center.cc_member_attempt a
     inner join call_center.cc_agent ag on ag.id = a.agent_id
-where a.id = :Id::int8 and a.domain_id = :DomainId::int8`, map[string]interface{}{
+where a.id = :Id::int8 and a.domain_id = :DomainId::int8`, map[string]any{
 		"Id":       attemptId,
 		"DomainId": domainId,
 	})
@@ -1135,7 +1236,7 @@ func (s SqlMemberStore) GetUserTimezone(ctx context.Context, userId int64) (stri
 			else null
 		end
 from directory.wbt_user_setting
-where user_id = :UserId and name = 'timezone'), '')`, map[string]interface{}{
+where user_id = :UserId and name = 'timezone'), '')`, map[string]any{
 		"UserId": userId,
 	})
 	if err != nil {

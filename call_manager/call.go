@@ -1,12 +1,10 @@
 package call_manager
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/webitel/engine/model"
 	"github.com/webitel/engine/pkg/discovery"
-	"github.com/webitel/wlog"
 )
 
 type Call interface {
@@ -35,12 +33,6 @@ func (cm *callManager) MakeOutboundCall(req *model.CallRequest) (string, model.A
 	return cli.MakeOutboundCall(req)
 }
 
-func DUMP(i interface{}) string {
-	s, _ := json.MarshalIndent(i, "", "\t")
-	wlog.Error(string(s))
-	return string(s)
-}
-
 func (cm *callManager) Bridge(legA, legANode, legB, legBNode string) model.AppError {
 	var cli, cli2 CallClient
 	var err model.AppError
@@ -63,7 +55,6 @@ func (cm *callManager) Bridge(legA, legANode, legB, legBNode string) model.AppEr
 			"sip_h_X-Webitel-Fwd": fmt.Sprintf("sip:w@%s:5080", cli2.Host()),
 		})
 
-		fmt.Println(fmt.Sprintf("%s sip:w@%s:5080", legA, cli2.Host()))
 		err = cli.Execute("uuid_deflect", fmt.Sprintf("%s sip:w@%s:5080", legA, cli2.Host()))
 	}
 

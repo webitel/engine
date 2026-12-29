@@ -79,6 +79,11 @@ func (a *App) UpdateOutboundResource(ctx context.Context, resource *model.Outbou
 	oldResource.Patterns = resource.Patterns
 	oldResource.FailureDialDelay = resource.FailureDialDelay
 	oldResource.Parameters = resource.Parameters
+	oldResource.Type = resource.Type
+
+	if err = oldResource.IsValid(); err != nil {
+		return nil, err
+	}
 
 	oldResource, err = a.Store.OutboundResource().Update(ctx, oldResource)
 	if err != nil {

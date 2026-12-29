@@ -27,13 +27,14 @@ func (s SqlOutboundResourceStore) Create(ctx context.Context, resource *model.Ou
 								failure_dial_delay, parameters)
 values (:Limit, :Enabled, :UpdatedAt, :Rps, :DomainId, :Reserve , :Variables, :Number,
         :MaxSErrors, :Name, :ErrorIds, :CreatedAt, :CreatedBy, :UpdatedBy, :GatewayId, :Description, :Patterns,
-		:FailureDialDelay, :Parameters)
+		:FailureDialDelay, :Parameters::jsonb || jsonb_build_object('type', :Type::varchar))
 	returning *
 )
 select s.id, s."limit", s.enabled, s.updated_at, s.rps, s.domain_id, s.reserve, s.variables, s.number,
       s.max_successively_errors, s.name, s.error_ids, s.last_error_id, s.successively_errors,
       s.last_error_at, s.created_at, call_center.cc_get_lookup(c.id, c.name) as created_by, call_center.cc_get_lookup(u.id, u.name) as updated_by,
-	  call_center.cc_get_lookup(gw.id, gw.name) as gateway, s.description, s.patterns, s.failure_dial_delay, s.parameters
+	  call_center.cc_get_lookup(gw.id, gw.name) as gateway, s.description, s.patterns, s.failure_dial_delay, s.parameters,
+		coalesce(s.parameters->>'type', 'gateway') as type
 from s
     left join directory.wbt_user c on c.id = s.created_by
     left join directory.wbt_user u on u.id = s.updated_by
@@ -58,6 +59,7 @@ from s
 			"Patterns":         pq.Array(resource.Patterns),
 			"FailureDialDelay": resource.FailureDialDelay,
 			"Parameters":       resource.Parameters.ToJson(),
+			"Type":             resource.Type,
 		}); nil != err {
 		return nil, model.NewCustomCodeError("store.sql_out_resource.save.app_error", fmt.Sprintf("name=%v, %v", resource.Name, err.Error()), extractCodeFromErr(err))
 	} else {
@@ -146,7 +148,8 @@ func (s SqlOutboundResourceStore) Get(ctx context.Context, domainId int64, id in
 			select s.id, s."limit", s.enabled, s.updated_at, s.rps, s.domain_id, s.reserve, s.variables, s.number,
 				  s.max_successively_errors, s.name, s.error_ids, s.last_error_id, s.successively_errors,
 				   s.last_error_at, s.created_at, call_center.cc_get_lookup(c.id, c.name) as created_by, call_center.cc_get_lookup(u.id, u.name) as updated_by,
-				  call_center.cc_get_lookup(gw.id, gw.name) as gateway, s.description, s.patterns, s.failure_dial_delay, s.parameters
+				  call_center.cc_get_lookup(gw.id, gw.name) as gateway, s.description, s.patterns, s.failure_dial_delay, s.parameters,
+		coalesce(s.parameters->>'type', 'gateway') as type
 			from call_center.cc_outbound_resource s
 				left join directory.wbt_user c on c.id = s.created_by
 				left join directory.wbt_user u on u.id = s.updated_by
@@ -179,14 +182,15 @@ with s as (
 			description = :Description,
 			patterns = :Patterns,
 			failure_dial_delay = :FailureDialDelay,
-			parameters = :Parameters
+			parameters = :Parameters::jsonb || jsonb_build_object('type', :Type::varchar)
         where id = :Id and domain_id = :DomainId
         returning *
 )
 select s.id, s."limit", s.enabled, s.updated_at, s.rps, s.domain_id, s.reserve, s.variables, s.number,
       s.max_successively_errors, s.name, s.error_ids, s.last_error_id, s.successively_errors,
        s.last_error_at, s.created_at, call_center.cc_get_lookup(c.id, c.name) as created_by, call_center.cc_get_lookup(u.id, u.name) as updated_by,
-		call_center.cc_get_lookup(gw.id, gw.name) as gateway, s.description, s.patterns, s.failure_dial_delay, s.parameters
+		call_center.cc_get_lookup(gw.id, gw.name) as gateway, s.description, s.patterns, s.failure_dial_delay, s.parameters,
+		coalesce(s.parameters->>'type', 'gateway') as type
 from s
     left join directory.wbt_user c on c.id = s.created_by
     left join directory.wbt_user u on u.id = s.updated_by
@@ -209,6 +213,7 @@ from s
 		"Patterns":         pq.Array(resource.Patterns),
 		"FailureDialDelay": resource.FailureDialDelay,
 		"Parameters":       resource.Parameters.ToJson(),
+		"Type":             resource.Type,
 	})
 
 	if err != nil {
