@@ -24,6 +24,8 @@ const (
 	CallService_PatchHistoryCall_FullMethodName        = "/engine.CallService/PatchHistoryCall"
 	CallService_AggregateHistoryCall_FullMethodName    = "/engine.CallService/AggregateHistoryCall"
 	CallService_PatchHistoryCallAttempt_FullMethodName = "/engine.CallService/PatchHistoryCallAttempt"
+	CallService_CountMissedCall_FullMethodName         = "/engine.CallService/CountMissedCall"
+	CallService_MarkSeenMissedCall_FullMethodName      = "/engine.CallService/MarkSeenMissedCall"
 	CallService_SearchActiveCall_FullMethodName        = "/engine.CallService/SearchActiveCall"
 	CallService_ReadCall_FullMethodName                = "/engine.CallService/ReadCall"
 	CallService_CreateCall_FullMethodName              = "/engine.CallService/CreateCall"
@@ -60,6 +62,10 @@ type CallServiceClient interface {
 	AggregateHistoryCall(ctx context.Context, in *AggregateHistoryCallRequest, opts ...grpc.CallOption) (*ListAggregate, error)
 	// PatchHistoryCallAttempt performs update of history attempt binded to call.
 	PatchHistoryCallAttempt(ctx context.Context, in *PatchHistoryCallAttemptRequest, opts ...grpc.CallOption) (*PatchHistoryCallAttemptResponse, error)
+	// CountMissedCall returns the number of unseen missed calls of the current user for the last 7 days.
+	CountMissedCall(ctx context.Context, in *CountMissedCallRequest, opts ...grpc.CallOption) (*CountMissedCallResponse, error)
+	// MarkSeenMissedCall marks the missed calls of the current user as seen and returns how many were unseen.
+	MarkSeenMissedCall(ctx context.Context, in *MarkSeenMissedCallRequest, opts ...grpc.CallOption) (*MarkSeenMissedCallResponse, error)
 	// SearchActiveCall returns a list of all calls currently in progress.
 	SearchActiveCall(ctx context.Context, in *SearchCallRequest, opts ...grpc.CallOption) (*ListCall, error)
 	// ReadCall returns detailed real-time information for a specific active call.
@@ -142,6 +148,24 @@ func (c *callServiceClient) AggregateHistoryCall(ctx context.Context, in *Aggreg
 func (c *callServiceClient) PatchHistoryCallAttempt(ctx context.Context, in *PatchHistoryCallAttemptRequest, opts ...grpc.CallOption) (*PatchHistoryCallAttemptResponse, error) {
 	out := new(PatchHistoryCallAttemptResponse)
 	err := c.cc.Invoke(ctx, CallService_PatchHistoryCallAttempt_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *callServiceClient) CountMissedCall(ctx context.Context, in *CountMissedCallRequest, opts ...grpc.CallOption) (*CountMissedCallResponse, error) {
+	out := new(CountMissedCallResponse)
+	err := c.cc.Invoke(ctx, CallService_CountMissedCall_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *callServiceClient) MarkSeenMissedCall(ctx context.Context, in *MarkSeenMissedCallRequest, opts ...grpc.CallOption) (*MarkSeenMissedCallResponse, error) {
+	out := new(MarkSeenMissedCallResponse)
+	err := c.cc.Invoke(ctx, CallService_MarkSeenMissedCall_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -318,6 +342,10 @@ type CallServiceServer interface {
 	AggregateHistoryCall(context.Context, *AggregateHistoryCallRequest) (*ListAggregate, error)
 	// PatchHistoryCallAttempt performs update of history attempt binded to call.
 	PatchHistoryCallAttempt(context.Context, *PatchHistoryCallAttemptRequest) (*PatchHistoryCallAttemptResponse, error)
+	// CountMissedCall returns the number of unseen missed calls of the current user for the last 7 days.
+	CountMissedCall(context.Context, *CountMissedCallRequest) (*CountMissedCallResponse, error)
+	// MarkSeenMissedCall marks the missed calls of the current user as seen and returns how many were unseen.
+	MarkSeenMissedCall(context.Context, *MarkSeenMissedCallRequest) (*MarkSeenMissedCallResponse, error)
 	// SearchActiveCall returns a list of all calls currently in progress.
 	SearchActiveCall(context.Context, *SearchCallRequest) (*ListCall, error)
 	// ReadCall returns detailed real-time information for a specific active call.
@@ -372,6 +400,12 @@ func (UnimplementedCallServiceServer) AggregateHistoryCall(context.Context, *Agg
 }
 func (UnimplementedCallServiceServer) PatchHistoryCallAttempt(context.Context, *PatchHistoryCallAttemptRequest) (*PatchHistoryCallAttemptResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method PatchHistoryCallAttempt not implemented")
+}
+func (UnimplementedCallServiceServer) CountMissedCall(context.Context, *CountMissedCallRequest) (*CountMissedCallResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CountMissedCall not implemented")
+}
+func (UnimplementedCallServiceServer) MarkSeenMissedCall(context.Context, *MarkSeenMissedCallRequest) (*MarkSeenMissedCallResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method MarkSeenMissedCall not implemented")
 }
 func (UnimplementedCallServiceServer) SearchActiveCall(context.Context, *SearchCallRequest) (*ListCall, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SearchActiveCall not implemented")
@@ -523,6 +557,42 @@ func _CallService_PatchHistoryCallAttempt_Handler(srv interface{}, ctx context.C
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(CallServiceServer).PatchHistoryCallAttempt(ctx, req.(*PatchHistoryCallAttemptRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CallService_CountMissedCall_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CountMissedCallRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CallServiceServer).CountMissedCall(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CallService_CountMissedCall_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CallServiceServer).CountMissedCall(ctx, req.(*CountMissedCallRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CallService_MarkSeenMissedCall_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MarkSeenMissedCallRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CallServiceServer).MarkSeenMissedCall(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CallService_MarkSeenMissedCall_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CallServiceServer).MarkSeenMissedCall(ctx, req.(*MarkSeenMissedCallRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -859,6 +929,14 @@ var CallService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PatchHistoryCallAttempt",
 			Handler:    _CallService_PatchHistoryCallAttempt_Handler,
+		},
+		{
+			MethodName: "CountMissedCall",
+			Handler:    _CallService_CountMissedCall_Handler,
+		},
+		{
+			MethodName: "MarkSeenMissedCall",
+			Handler:    _CallService_MarkSeenMissedCall_Handler,
 		},
 		{
 			MethodName: "SearchActiveCall",

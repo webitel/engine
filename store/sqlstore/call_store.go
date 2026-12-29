@@ -18,6 +18,32 @@ import (
 
 const missedCallFilter = `bridged_at isnull and direction = 'inbound' and not hide_missed is true and not parent_bridged`
 
+const unseenMissedCalls = `
+	from call_center.cc_calls_history t
+		cross join lateral (select exists(select 1
+			from call_center.cc_calls_history p
+			where p.id = t.parent_id and p.domain_id = t.domain_id and p.bridged_at notnull) parent_bridged) p
+	where t.domain_id = :DomainId
+		and t.user_id = :UserId
+		and t.created_at > now() - interval '7 days'
+		and t.stored_at > coalesce((select s.seen_at
+			from call_center.cc_user_missed_call_seen s
+			where s.domain_id = :DomainId and s.user_id = :UserId), '-infinity')
+		and ` + missedCallFilter
+
+// The mark is not now(): a call that is still being stored would count as seen.
+const markMissedCallsSeen = `with unseen as materialized (
+	select t.stored_at` + unseenMissedCalls + `
+), mark as (
+	insert into call_center.cc_user_missed_call_seen as s (domain_id, user_id, seen_at)
+	select :DomainId::int8, :UserId::int8, max(u.stored_at)
+	from unseen u
+	having count(*) > 0
+	on conflict (domain_id, user_id) do update
+		set seen_at = greatest(s.seen_at, excluded.seen_at)
+)
+select count(*) from unseen`
+
 type SqlCallStore struct {
 	SqlStore
 }
@@ -1485,6 +1511,30 @@ where domain_id = :DomainId and id = :Id::uuid and user_id = :UserId)`, map[stri
 	}
 
 	return nil
+}
+
+func (s SqlCallStore) CountUnseenMissed(ctx context.Context, domainID, userID int64) (int64, model.AppError) {
+	count, err := s.GetMaster().WithContext(ctx).SelectInt(`select count(*)`+unseenMissedCalls, map[string]any{
+		"DomainId": domainID,
+		"UserId":   userID,
+	})
+	if err != nil {
+		return 0, model.NewCustomCodeError("store.sql_call.count_unseen_missed.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return count, nil
+}
+
+func (s SqlCallStore) MarkMissedSeen(ctx context.Context, domainID, userID int64) (int64, model.AppError) {
+	count, err := s.GetMaster().WithContext(ctx).SelectInt(markMissedCallsSeen, map[string]any{
+		"DomainId": domainID,
+		"UserId":   userID,
+	})
+	if err != nil {
+		return 0, model.NewCustomCodeError("store.sql_call.mark_missed_seen.app_error", err.Error(), extractCodeFromErr(err))
+	}
+
+	return count, nil
 }
 
 func (s SqlCallStore) FromNumber(ctx context.Context, domainId, userId int64, id string) (string, model.AppError) {

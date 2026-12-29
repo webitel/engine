@@ -35,6 +35,24 @@ func (c *Controller) RedialCall(ctx context.Context, session *auth_manager.Sessi
 	return c.app.RedialCall(ctx, session.DomainId, session.UserId, callId)
 }
 
+func (c *Controller) CountMissedCall(ctx context.Context, session *auth_manager.Session) (int64, model.AppError) {
+	permission := session.GetPermission(model.PERMISSION_SCOPE_CALL)
+	if !permission.CanRead() {
+		return 0, c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
+	}
+
+	return c.app.CountMissedCall(ctx, session.Domain(0), session.UserId)
+}
+
+func (c *Controller) MarkSeenMissedCall(ctx context.Context, session *auth_manager.Session) (int64, model.AppError) {
+	permission := session.GetPermission(model.PERMISSION_SCOPE_CALL)
+	if !permission.CanRead() {
+		return 0, c.app.MakePermissionError(session, permission, auth_manager.PERMISSION_ACCESS_READ)
+	}
+
+	return c.app.MarkSeenMissedCall(ctx, session.Domain(0), session.UserId)
+}
+
 func (c *Controller) SearchCall(ctx context.Context, session *auth_manager.Session, search *model.SearchCall) ([]*model.Call, bool, model.AppError) {
 	permission := session.GetPermission(model.PERMISSION_SCOPE_CALL)
 	if !permission.CanRead() {

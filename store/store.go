@@ -424,6 +424,8 @@ type CallStore interface {
 	SetHideMissedLeg(ctx context.Context, domainId, userId int64, id string) model.AppError
 	SetHideMissedAllParent(ctx context.Context, domainId, userId int64, id string) model.AppError
 	FromNumberWithUserIds(ctx context.Context, domainId, userId int64, id string) (model.RedialFrom, model.AppError)
+	CountUnseenMissed(ctx context.Context, domainID, userID int64) (int64, model.AppError)
+	MarkMissedSeen(ctx context.Context, domainID, userID int64) (int64, model.AppError)
 
 	Prepare(ctx context.Context, id string, domainId, userId int64, appId string) model.AppError
 	DeleteIdle(ctx context.Context, id string) model.AppError

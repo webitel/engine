@@ -194,6 +194,35 @@ func (app *App) RedialCall(ctx context.Context, domainId, userId int64, callId s
 	return dest, nil
 }
 
+func (app *App) CountMissedCall(ctx context.Context, domainID, userID int64) (int64, model.AppError) {
+	return app.Store.Call().CountUnseenMissed(ctx, domainID, userID)
+}
+
+func (app *App) MarkSeenMissedCall(ctx context.Context, domainID, userID int64) (int64, model.AppError) {
+	count, err := app.Store.Call().MarkMissedSeen(ctx, domainID, userID)
+	if err != nil {
+		return 0, err
+	}
+
+	// Clients answer refresh_missed with a new mark: notifying on zero would loop.
+	if count == 0 {
+		return 0, nil
+	}
+
+	err = app.MessageQueue.SendNotification(domainID, &model.Notification{
+		DomainId:  domainID,
+		Action:    refreshMissedNotification,
+		CreatedAt: model.GetMillis(),
+		ForUsers:  []int64{userID},
+		Body:      make(map[string]any),
+	})
+	if err != nil {
+		app.Log.Error("sending refresh missed notification", wlog.Err(err), wlog.Int64("user_id", userID))
+	}
+
+	return count, nil
+}
+
 func (app *App) CallToQueue(ctx context.Context, domainId, userId int64, parentId string, cp model.CallParameters, queueId, agentId *int) (string, model.AppError) {
 	var info *model.TransferInfo
 	var cli call_manager.CallClient
