@@ -207,8 +207,8 @@ func (s SqlQueueStore) GetAllPage(ctx context.Context, domainId int64, search *m
 		"TeamIds":          pq.Array(search.TeamIds),
 		"Tags":             pq.Array(search.Tags),
 		"Enabled":          search.Enabled,
-		"ResourceIds":      pq.Array(search.ResourceIds),
-		"ResourceGroupIds": pq.Array(search.ResourceGroupIds),
+		"ResourceIds":      pq.Array(search.ResourceIDs),
+		"ResourceGroupIds": pq.Array(search.ResourceGroupIDs),
 	}
 
 	err := s.ListQueryMaster(ctx, &queues, search.ListRequest,
@@ -249,8 +249,8 @@ func (s SqlQueueStore) GetAllPageByGroups(ctx context.Context, domainId int64, g
 		"TeamIds":          pq.Array(search.TeamIds),
 		"Tags":             pq.Array(search.Tags),
 		"Enabled":          search.Enabled,
-		"ResourceIds":      pq.Array(search.ResourceIds),
-		"ResourceGroupIds": pq.Array(search.ResourceGroupIds),
+		"ResourceIds":      pq.Array(search.ResourceIDs),
+		"ResourceGroupIds": pq.Array(search.ResourceGroupIDs),
 	}
 
 	err := s.ListQueryMaster(ctx, &queues, search.ListRequest,

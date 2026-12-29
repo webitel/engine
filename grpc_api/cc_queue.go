@@ -99,8 +99,8 @@ func (api *queue) SearchQueue(ctx context.Context, in *engine.SearchQueueRequest
 		Types:            in.GetType(),
 		TeamIds:          in.GetTeamId(),
 		Tags:             in.GetTags(),
-		ResourceIds:      in.GetResourceId(),
-		ResourceGroupIds: in.GetResourceGroupId(),
+		ResourceIDs:      in.GetResourceId(),
+		ResourceGroupIDs: in.GetResourceGroupId(),
 	}
 
 	if in.Enabled {
