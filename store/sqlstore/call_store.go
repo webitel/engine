@@ -1537,8 +1537,8 @@ func (s SqlCallStore) FromNumberWithUserIds(ctx context.Context, domainId, userI
 
 func (s SqlCallStore) Prepare(ctx context.Context, id string, domainId, userId int64, appId string) model.AppError {
 	_, err := s.GetMaster().WithContext(ctx).Exec(`
-insert into call_center.cc_calls(id, domain_id, direction, user_id, app_id, state)
-values (:Id, :DomainId, 'outbound', :UserId, :AppId, 'idle')
+insert into call_center.cc_calls(id, domain_id, direction, user_id, app_id, state, created_at)
+values (:Id, :DomainId, 'outbound', :UserId, :AppId, 'idle', now())
 `, map[string]any{
 		"DomainId": domainId,
 		"Id":       id,
