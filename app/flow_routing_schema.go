@@ -46,6 +46,10 @@ func (a *App) UpdateRoutingSchema(ctx context.Context, scheme *model.RoutingSche
 	if scheme.Payload != nil {
 		oldScheme.Payload = scheme.Payload
 	}
+
+	if scheme.Modules != nil {
+		oldScheme.Modules = scheme.Modules
+	}
 	oldScheme.Schema = scheme.Schema
 	oldScheme.Tags = scheme.Tags
 
@@ -98,15 +102,15 @@ func (a *App) PatchRoutingSchema(ctx context.Context, domainId, id int64, patch 
 		return nil, err
 	}
 
+	if err = patch.IsValid(); err != nil {
+		return nil, err
+	}
+
 	old.Patch(patch)
 
 	old.UpdatedAt = model.GetMillis()
 	old.UpdatedBy = &model.Lookup{
 		Id: patch.UpdatedById,
-	}
-
-	if err = old.IsValid(); err != nil {
-		return nil, err
 	}
 
 	old, err = a.Store.RoutingSchema().Update(ctx, old)
@@ -123,5 +127,16 @@ func (a *App) GetRoutingSchemaTagsPage(ctx context.Context, domainId int64, sear
 		return nil, false, err
 	}
 	search.RemoveLastElemIfNeed(&list)
+	return list, search.EndOfList(), nil
+}
+
+func (a *App) SearchRoutingSchemaModules(ctx context.Context, domainId int64, search *model.SearchRoutingSchemaModule) ([]*model.RoutingSchemaModuleListItem, bool, model.AppError) {
+	list, err := a.Store.RoutingSchema().SearchModules(ctx, domainId, search)
+	if err != nil {
+		return nil, false, err
+	}
+
+	search.RemoveLastElemIfNeed(&list)
+
 	return list, search.EndOfList(), nil
 }

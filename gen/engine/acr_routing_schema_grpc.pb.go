@@ -19,13 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	RoutingSchemaService_CreateRoutingSchema_FullMethodName     = "/engine.RoutingSchemaService/CreateRoutingSchema"
-	RoutingSchemaService_SearchRoutingSchema_FullMethodName     = "/engine.RoutingSchemaService/SearchRoutingSchema"
-	RoutingSchemaService_ReadRoutingSchema_FullMethodName       = "/engine.RoutingSchemaService/ReadRoutingSchema"
-	RoutingSchemaService_UpdateRoutingSchema_FullMethodName     = "/engine.RoutingSchemaService/UpdateRoutingSchema"
-	RoutingSchemaService_PatchRoutingSchema_FullMethodName      = "/engine.RoutingSchemaService/PatchRoutingSchema"
-	RoutingSchemaService_DeleteRoutingSchema_FullMethodName     = "/engine.RoutingSchemaService/DeleteRoutingSchema"
-	RoutingSchemaService_SearchRoutingSchemaTags_FullMethodName = "/engine.RoutingSchemaService/SearchRoutingSchemaTags"
+	RoutingSchemaService_CreateRoutingSchema_FullMethodName        = "/engine.RoutingSchemaService/CreateRoutingSchema"
+	RoutingSchemaService_SearchRoutingSchema_FullMethodName        = "/engine.RoutingSchemaService/SearchRoutingSchema"
+	RoutingSchemaService_ReadRoutingSchema_FullMethodName          = "/engine.RoutingSchemaService/ReadRoutingSchema"
+	RoutingSchemaService_UpdateRoutingSchema_FullMethodName        = "/engine.RoutingSchemaService/UpdateRoutingSchema"
+	RoutingSchemaService_PatchRoutingSchema_FullMethodName         = "/engine.RoutingSchemaService/PatchRoutingSchema"
+	RoutingSchemaService_DeleteRoutingSchema_FullMethodName        = "/engine.RoutingSchemaService/DeleteRoutingSchema"
+	RoutingSchemaService_SearchRoutingSchemaTags_FullMethodName    = "/engine.RoutingSchemaService/SearchRoutingSchemaTags"
+	RoutingSchemaService_SearchRoutingSchemaModules_FullMethodName = "/engine.RoutingSchemaService/SearchRoutingSchemaModules"
 )
 
 // RoutingSchemaServiceClient is the client API for RoutingSchemaService service.
@@ -46,6 +47,8 @@ type RoutingSchemaServiceClient interface {
 	DeleteRoutingSchema(ctx context.Context, in *DeleteRoutingSchemaRequest, opts ...grpc.CallOption) (*RoutingSchema, error)
 	// List RoutingSchemaTags
 	SearchRoutingSchemaTags(ctx context.Context, in *SearchRoutingSchemaTagsRequest, opts ...grpc.CallOption) (*ListRoutingSchemaTags, error)
+	// List RoutingSchemaModules
+	SearchRoutingSchemaModules(ctx context.Context, in *SearchRoutingSchemaModulesRequest, opts ...grpc.CallOption) (*ListRoutingSchemaModules, error)
 }
 
 type routingSchemaServiceClient struct {
@@ -119,6 +122,15 @@ func (c *routingSchemaServiceClient) SearchRoutingSchemaTags(ctx context.Context
 	return out, nil
 }
 
+func (c *routingSchemaServiceClient) SearchRoutingSchemaModules(ctx context.Context, in *SearchRoutingSchemaModulesRequest, opts ...grpc.CallOption) (*ListRoutingSchemaModules, error) {
+	out := new(ListRoutingSchemaModules)
+	err := c.cc.Invoke(ctx, RoutingSchemaService_SearchRoutingSchemaModules_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RoutingSchemaServiceServer is the server API for RoutingSchemaService service.
 // All implementations must embed UnimplementedRoutingSchemaServiceServer
 // for forward compatibility
@@ -137,6 +149,8 @@ type RoutingSchemaServiceServer interface {
 	DeleteRoutingSchema(context.Context, *DeleteRoutingSchemaRequest) (*RoutingSchema, error)
 	// List RoutingSchemaTags
 	SearchRoutingSchemaTags(context.Context, *SearchRoutingSchemaTagsRequest) (*ListRoutingSchemaTags, error)
+	// List RoutingSchemaModules
+	SearchRoutingSchemaModules(context.Context, *SearchRoutingSchemaModulesRequest) (*ListRoutingSchemaModules, error)
 	mustEmbedUnimplementedRoutingSchemaServiceServer()
 }
 
@@ -164,6 +178,9 @@ func (UnimplementedRoutingSchemaServiceServer) DeleteRoutingSchema(context.Conte
 }
 func (UnimplementedRoutingSchemaServiceServer) SearchRoutingSchemaTags(context.Context, *SearchRoutingSchemaTagsRequest) (*ListRoutingSchemaTags, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SearchRoutingSchemaTags not implemented")
+}
+func (UnimplementedRoutingSchemaServiceServer) SearchRoutingSchemaModules(context.Context, *SearchRoutingSchemaModulesRequest) (*ListRoutingSchemaModules, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SearchRoutingSchemaModules not implemented")
 }
 func (UnimplementedRoutingSchemaServiceServer) mustEmbedUnimplementedRoutingSchemaServiceServer() {}
 
@@ -304,6 +321,24 @@ func _RoutingSchemaService_SearchRoutingSchemaTags_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RoutingSchemaService_SearchRoutingSchemaModules_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SearchRoutingSchemaModulesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RoutingSchemaServiceServer).SearchRoutingSchemaModules(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RoutingSchemaService_SearchRoutingSchemaModules_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RoutingSchemaServiceServer).SearchRoutingSchemaModules(ctx, req.(*SearchRoutingSchemaModulesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RoutingSchemaService_ServiceDesc is the grpc.ServiceDesc for RoutingSchemaService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -338,6 +373,10 @@ var RoutingSchemaService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SearchRoutingSchemaTags",
 			Handler:    _RoutingSchemaService_SearchRoutingSchemaTags_Handler,
+		},
+		{
+			MethodName: "SearchRoutingSchemaModules",
+			Handler:    _RoutingSchemaService_SearchRoutingSchemaModules_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
