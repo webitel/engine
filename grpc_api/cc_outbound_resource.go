@@ -60,6 +60,7 @@ func (api *outboundResource) CreateOutboundResource(ctx context.Context, in *eng
 		Parameters: model.OutboundResourceParameters{
 			CidType:          in.GetParameters().GetCidType(),
 			IgnoreEarlyMedia: in.GetParameters().GetIgnoreEarlyMedia(),
+			App:              in.GetParameters().GetApp(),
 		},
 		Type: outboundResourceTypeFromProto(in.GetType()),
 	}
@@ -209,6 +210,7 @@ func (api *outboundResource) UpdateOutboundResource(ctx context.Context, in *eng
 		Parameters: model.OutboundResourceParameters{
 			CidType:          in.GetParameters().GetCidType(),
 			IgnoreEarlyMedia: in.GetParameters().GetIgnoreEarlyMedia(),
+			App:              in.GetParameters().GetApp(),
 		},
 		Type: outboundResourceTypeFromProto(in.GetType()),
 	}
@@ -640,6 +642,7 @@ func transformOutboundResource(src *model.OutboundCallResource) *engine.Outbound
 		Parameters: &engine.OutboundResourceParameters{
 			CidType:          src.Parameters.CidType,
 			IgnoreEarlyMedia: src.Parameters.IgnoreEarlyMedia,
+			App:              src.Parameters.App,
 		},
 		Type: outboundResourceTypeToProto(src.Type),
 	}
