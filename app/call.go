@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"time"
 
 	"github.com/webitel/wlog"
 
@@ -123,23 +124,30 @@ func (app *App) CreateOutboundCall(ctx context.Context, domainId int64, req *mod
 
 	if from.Id > 0 {
 		uuid := model.NewUuid()
+
 		invite.AddVariable("origination_uuid", uuid)
 
-		err = app.Store.Call().Prepare(ctx, uuid, domainId, from.Id, callCli.Name())
-		if err != nil {
-			wlog.Error(err.Error())
+		if err = app.Store.Call().Prepare(ctx, uuid, domainId, from.Id, callCli.Name()); err != nil {
+			wlog.Error("preparing outbound call", wlog.Err(err), wlog.Int64("user_id", from.Id))
+
 			return "", err
 		}
 
 		defer func() {
-			if err != nil {
-				app.Store.Call().DeleteIdle(ctx, uuid)
+			if err == nil {
+				return
+			}
+
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second*5)
+			defer cancel()
+
+			if err := app.Store.Call().DeleteIdle(ctx, uuid); err != nil {
+				wlog.Error("deleting idle call", wlog.Err(err), wlog.String("call_id", uuid))
 			}
 		}()
 	}
 
-	id, err = callCli.MakeOutboundCall(invite)
-	if err != nil {
+	if id, err = callCli.MakeOutboundCall(invite); err != nil {
 		return "", err
 	}
 
