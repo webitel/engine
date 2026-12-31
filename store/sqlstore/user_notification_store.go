@@ -14,7 +14,11 @@ const userNotificationFilter = `t.domain_id = :DomainId
 	and t.created_at > now() - make_interval(days => coalesce((select ss.value::int
 		from call_center.system_settings ss
 		where ss.domain_id = :DomainId and ss.name = :SettingName::varchar), 30))
-	and (:Q::varchar isnull or t.message ilike :Q::varchar)
+	and ((:Q::varchar isnull and :WarningIDs::varchar[] isnull)
+		or t.warning_id = any(:WarningIDs::varchar[])
+		or case when t.warning_id isnull then t.message
+			else coalesce(t.warning_data #>> '{license_expiry,license_name}', t.warning_data #>> '{token_expiry,usage}')
+			end ilike :Q::varchar)
 	and (:From::timestamptz isnull or t.created_at >= :From::timestamptz)
 	and (:To::timestamptz isnull or t.created_at <= :To::timestamptz)
 	and (:Read::bool isnull or (t.read_at notnull) = :Read::bool)`
@@ -38,6 +42,7 @@ func userNotificationFilterParams(domainId, userId int64, search *model.SearchUs
 		"To":          model.GetBetweenToTime(search.CreatedAt),
 		"Read":        search.Read,
 		"SettingName": model.SysNameNotificationDisplayTimeout,
+		"WarningIDs":  pq.Array(search.WarningIDs),
 	}
 }
 
