@@ -849,6 +849,38 @@ func (api *call) RedialCall(ctx context.Context, in *engine.RedialCallRequest) (
 	}, nil
 }
 
+func (api *call) CountMissedCall(ctx context.Context, _ *engine.CountMissedCallRequest) (*engine.CountMissedCallResponse, error) {
+	session, err := api.ctrl.GetSessionFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	count, err := api.ctrl.CountMissedCall(ctx, session)
+	if err != nil {
+		return nil, err
+	}
+
+	return &engine.CountMissedCallResponse{
+		Count: &count,
+	}, nil
+}
+
+func (api *call) MarkSeenMissedCall(ctx context.Context, _ *engine.MarkSeenMissedCallRequest) (*engine.MarkSeenMissedCallResponse, error) {
+	session, err := api.ctrl.GetSessionFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	count, err := api.ctrl.MarkSeenMissedCall(ctx, session)
+	if err != nil {
+		return nil, err
+	}
+
+	return &engine.MarkSeenMissedCallResponse{
+		Count: &count,
+	}, nil
+}
+
 func (api *call) PatchHistoryCallAttempt(ctx context.Context, in *engine.PatchHistoryCallAttemptRequest) (*engine.PatchHistoryCallAttemptResponse, error) {
 	patch := model.NewPatchHistoryCallAttempt(in.GetId(), in.GetDescription(), in.GetVariables(), in.GetFields()...)
 
