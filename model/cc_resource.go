@@ -16,6 +16,9 @@ const (
 type OutboundResourceParameters struct {
 	CidType          string `json:"cid_type"`
 	IgnoreEarlyMedia string `json:"ignore_early_media"`
+	// App is the Mobile Voice SDK application (client_id) of the [app] resource ;
+	// its display number is the IM contact of the caller.
+	App string `json:"app,omitempty"`
 }
 
 type OutboundCallResource struct {
