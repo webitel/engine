@@ -544,6 +544,9 @@ type QualityMetrics struct {
 	RoundtripMax   float64 `json:"roundtrip_max"`
 	RoundtripMinAt int     `json:"roundtrip_min_at"`
 	RoundtripMaxAt int     `json:"roundtrip_max_at"`
+
+	CallerPackets *int64 `json:"caller_packets"`
+	CalleePackets *int64 `json:"callee_packets"`
 }
 
 type HistoryCall struct {
