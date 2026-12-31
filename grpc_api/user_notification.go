@@ -2,6 +2,9 @@ package grpc_api
 
 import (
 	"context"
+	"fmt"
+
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/webitel/engine/gen/engine"
 	"github.com/webitel/engine/model"
@@ -30,8 +33,9 @@ func (api *userNotification) SearchUserNotification(ctx context.Context, in *eng
 			Fields:  in.GetFields(),
 			Sort:    in.GetSort(),
 		},
-		CreatedAt: toModelFilterBetween(in.GetCreatedAt()),
-		Read:      in.Read,
+		CreatedAt:  toModelFilterBetween(in.GetCreatedAt()),
+		Read:       in.Read,
+		WarningIDs: toModelWarningIDs(in.GetWarningId()),
 	}
 
 	list, endList, err := api.ctrl.SearchUserNotification(ctx, session, req)
@@ -41,7 +45,12 @@ func (api *userNotification) SearchUserNotification(ctx context.Context, in *eng
 
 	items := make([]*engine.UserNotification, 0, len(list))
 	for _, v := range list {
-		items = append(items, transformUserNotification(v))
+		item, err := transformUserNotification(v)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, item)
 	}
 
 	return &engine.ListUserNotification{
@@ -60,8 +69,9 @@ func (api *userNotification) CountUserNotification(ctx context.Context, in *engi
 		ListRequest: model.ListRequest{
 			Q: in.GetQ(),
 		},
-		CreatedAt: toModelFilterBetween(in.GetCreatedAt()),
-		Read:      in.Read,
+		CreatedAt:  toModelFilterBetween(in.GetCreatedAt()),
+		Read:       in.Read,
+		WarningIDs: toModelWarningIDs(in.GetWarningId()),
 	}
 
 	count, err := api.ctrl.CountUserNotification(ctx, session, req)
@@ -101,12 +111,42 @@ func toModelFilterBetween(src *engine.FilterBetween) *model.FilterBetween {
 	}
 }
 
-func transformUserNotification(src *model.UserNotification) *engine.UserNotification {
-	return &engine.UserNotification{
+func toModelWarningIDs(src []engine.UserNotification_WarningId) []string {
+	if len(src) == 0 {
+		return nil
+	}
+
+	ids := make([]string, 0, len(src))
+	for _, v := range src {
+		ids = append(ids, v.String())
+	}
+
+	return ids
+}
+
+func transformUserNotification(src *model.UserNotification) (*engine.UserNotification, error) {
+	res := &engine.UserNotification{
 		Id:        src.Id,
 		CreatedAt: model.TimeToInt64(src.CreatedAt),
 		Type:      engine.UserNotification_Type(engine.UserNotification_Type_value[src.Type]),
 		Message:   src.Message,
 		ReadAt:    model.TimeToInt64(src.ReadAt),
 	}
+
+	if src.WarningID != nil {
+		res.WarningId = engine.UserNotification_WarningId(engine.UserNotification_WarningId_value[*src.WarningID])
+	}
+
+	if src.WarningData != nil {
+		data := &engine.UserNotification_WarningData{}
+
+		err := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(*src.WarningData, data)
+		if err != nil {
+			return nil, fmt.Errorf("decode warning data of notification %d: %w", src.Id, err)
+		}
+
+		res.WarningData = data
+	}
+
+	return res, nil
 }
