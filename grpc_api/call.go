@@ -1197,6 +1197,9 @@ func marshaProtoCallQualityMetrics(m *model.QualityMetrics) *engine.HistoryCall_
 		RoundtripMax:   float32(m.RoundtripMax),
 		RoundtripMinAt: int32(m.RoundtripMinAt),
 		RoundtripMaxAt: int32(m.RoundtripMaxAt),
+
+		CallerPackets: m.CallerPackets,
+		CalleePackets: m.CalleePackets,
 	}
 
 	// WTEL-9835
