@@ -230,8 +230,10 @@ type SearchUserNotificationRequest struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	Page      int32          `protobuf:"varint,1,opt,name=page,proto3" json:"page,omitempty"`
-	Size      int32          `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	Page int32 `protobuf:"varint,1,opt,name=page,proto3" json:"page,omitempty"`
+	Size int32 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	// Search text, `*` matches any characters. Flow notifications are searched by message,
+	// system ones only by license name or token usage (use warning_id for their text).
 	Q         string         `protobuf:"bytes,3,opt,name=q,proto3" json:"q,omitempty"`
 	Sort      string         `protobuf:"bytes,4,opt,name=sort,proto3" json:"sort,omitempty"`
 	Fields    []string       `protobuf:"bytes,5,rep,name=fields,proto3" json:"fields,omitempty"`
@@ -389,6 +391,8 @@ type CountUserNotificationRequest struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
+	// Search text, `*` matches any characters. Flow notifications are searched by message,
+	// system ones only by license name or token usage (use warning_id for their text).
 	Q         string         `protobuf:"bytes,1,opt,name=q,proto3" json:"q,omitempty"`
 	CreatedAt *FilterBetween `protobuf:"bytes,2,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	Read      *bool          `protobuf:"varint,3,opt,name=read,proto3,oneof" json:"read,omitempty"`
