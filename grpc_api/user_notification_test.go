@@ -2,6 +2,7 @@ package grpc_api
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -111,5 +112,22 @@ func TestTransformUserNotification_Warning(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestTransformUserNotificationInvalidWarningData(t *testing.T) {
+	t.Parallel()
+
+	data := json.RawMessage(`{"token_expiry": 1}`)
+
+	_, err := transformUserNotification(&model.UserNotification{Id: 7, WarningData: &data})
+
+	var appErr model.AppError
+	if !errors.As(err, &appErr) {
+		t.Fatalf("got %v, want model.AppError", err)
+	}
+
+	if appErr.GetId() != "grpc.user_notification.warning_data" {
+		t.Fatalf("got id %q", appErr.GetId())
 	}
 }

@@ -142,7 +142,7 @@ func transformUserNotification(src *model.UserNotification) (*engine.UserNotific
 
 		err := protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(*src.WarningData, data)
 		if err != nil {
-			return nil, fmt.Errorf("decode warning data of notification %d: %w", src.Id, err)
+			return nil, model.NewInternalError("grpc.user_notification.warning_data", fmt.Sprintf("decode warning data of notification %d: %s", src.Id, err))
 		}
 
 		res.WarningData = data
